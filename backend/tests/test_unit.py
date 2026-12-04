@@ -748,5 +748,55 @@ class TestTorchIsOptional(unittest.TestCase):
         self.assertIn("BOOTED plain", r.stdout)
 
 
+# --------------------------------------------------------------------------
+# 10. Evidence seeding runs in the background, off the startup critical path
+# --------------------------------------------------------------------------
+class TestBackgroundSeeding(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import main
+        cls.main = main
+
+    def test_TC82_empty_store_starts_a_background_seeding_thread(self):
+        with mock.patch.object(self.main, "count_documents", return_value=0), \
+             mock.patch.object(self.main.threading, "Thread") as thread, \
+             mock.patch.dict(os.environ, {"SEED_ON_START": "1"}):
+            self.assertTrue(self.main.maybe_start_seeding())
+        thread.assert_called_once()
+        self.assertTrue(thread.call_args.kwargs.get("daemon"))     # never blocks shutdown
+        thread.return_value.start.assert_called_once()
+
+    def test_TC83_populated_store_is_left_alone(self):
+        with mock.patch.object(self.main, "count_documents", return_value=124), \
+             mock.patch.object(self.main.threading, "Thread") as thread:
+            self.assertFalse(self.main.maybe_start_seeding())
+        thread.assert_not_called()
+
+    def test_TC84_seeding_can_be_switched_off(self):
+        with mock.patch.object(self.main, "count_documents", return_value=0), \
+             mock.patch.object(self.main.threading, "Thread") as thread, \
+             mock.patch.dict(os.environ, {"SEED_ON_START": "0"}):
+            self.assertFalse(self.main.maybe_start_seeding())
+        thread.assert_not_called()
+
+    def test_TC85_a_seeding_failure_never_takes_the_api_down(self):
+        with mock.patch("storage.seed_evidence.seed", side_effect=RuntimeError("feed down")):
+            self.main._seed_evidence_worker()          # must swallow the error
+
+    def test_TC86_startup_does_not_wait_for_seeding(self):
+        # The hook must return immediately: seeding happens on its own thread.
+        import asyncio, time
+        started = []
+        with mock.patch.object(self.main, "count_documents", return_value=0), \
+             mock.patch.object(self.main, "_seed_evidence_worker",
+                               side_effect=lambda: (started.append(1), time.sleep(2))):
+            async def go():
+                t0 = time.time()
+                async with self.main.lifespan(self.main.app):
+                    return time.time() - t0
+            elapsed = asyncio.run(go())
+        self.assertLess(elapsed, 1.0, "lifespan startup blocked on seeding")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

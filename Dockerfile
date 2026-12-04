@@ -57,11 +57,13 @@ RUN npm run build
 # ── Runtime layout ───────────────────────────────────────────
 # /data is where Spaces mounts persistent storage when it is enabled. Without
 # it the directory is simply container-local and the corpus is re-seeded on
-# each cold start by start.sh.
+# each cold start, in a background thread inside the API (see main.py).
 ENV CHROMA_PATH=/data/chroma_db \
     BACKEND_URL=http://127.0.0.1:8000 \
     NODE_ENV=production \
-    PORT=7860
+    PORT=7860 \
+    MALLOC_ARENA_MAX=2 \
+    OMP_NUM_THREADS=1
 
 RUN mkdir -p /data/chroma_db && chown -R user:user /data /app
 

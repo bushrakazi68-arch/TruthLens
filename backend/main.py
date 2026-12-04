@@ -28,11 +28,57 @@ from storage.vector_store import add_document, list_documents, count_documents
 from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
+import os
+import threading
+from contextlib import asynccontextmanager
+
+# Below this many documents the RAG store counts as empty and is re-seeded.
+SEED_MIN_DOCS = 10
+
+
+def _seed_evidence_worker():
+    """Fill the RAG store from fact-check feeds. Never raises."""
+    try:
+        from storage import seed_evidence
+        print("[seed] evidence store is empty - seeding in the background")
+        added = seed_evidence.seed()
+        added += seed_evidence.seed_topics()
+        print(f"[seed] done: {added} new documents, store now holds {count_documents()}")
+    except Exception as e:  # a seeding failure must never take the API down
+        print(f"[seed] failed: {e}")
+
+
+def maybe_start_seeding() -> bool:
+    """
+    Seed the evidence store in a background thread when it is (nearly) empty.
+
+    Hosts with an ephemeral disk (Render's free tier) start every boot with an
+    empty store. Seeding runs INSIDE the API process, after it is already
+    serving, so it neither delays the web port opening nor adds a third
+    process's worth of memory. Set SEED_ON_START=0 to disable.
+    """
+    if os.getenv("SEED_ON_START", "1") == "0":
+        return False
+    try:
+        if count_documents() >= SEED_MIN_DOCS:
+            return False
+    except Exception:
+        return False
+    threading.Thread(target=_seed_evidence_worker, name="evidence-seed", daemon=True).start()
+    return True
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    maybe_start_seeding()
+    yield
+
 
 app = FastAPI(
     title="Misinformation Containment System",
     description="Multi-Agent Misinformation Detection & Response Platform",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Allow the frontend adapter (server.ts on :3000) and local tools to call us.
