@@ -54,10 +54,24 @@ COPY . /app
 # Vite build + esbuild bundle of the Express adapter (npm run build).
 RUN npm run build
 
+# ── Bake the evidence corpus into the image ──────────────────
+# Seeding at runtime (embedding ~100 documents on a fraction of a CPU) took ~10
+# minutes after every restart and pushed a 512 MB instance out of memory. Doing
+# it once at build time, on the much faster build machine, means the service
+# starts with its evidence already indexed. It also pre-downloads the embedding
+# model into HOME (/home/user), so the first request does not have to.
+# NewsAPI topic articles are skipped because there is no API key at build time;
+# the fact-check feeds need none. A failure here must not fail the build: the API
+# falls back to seeding at runtime if the store is nearly empty.
+RUN mkdir -p /data/chroma_db \
+    && cd /app/backend \
+    && CHROMA_PATH=/data/chroma_db python -m storage.seed_evidence --no-topics \
+    || echo "[build] evidence baking skipped; the API will seed at runtime instead"
+
 # ── Runtime layout ───────────────────────────────────────────
 # /data is where Spaces mounts persistent storage when it is enabled. Without
-# it the directory is simply container-local and the corpus is re-seeded on
-# each cold start, in a background thread inside the API (see main.py).
+# it the directory is simply container-local. The corpus is baked in at build
+# time (above); the API only seeds at runtime as a fallback (see main.py).
 ENV CHROMA_PATH=/data/chroma_db \
     BACKEND_URL=http://127.0.0.1:8000 \
     NODE_ENV=production \
@@ -65,7 +79,7 @@ ENV CHROMA_PATH=/data/chroma_db \
     MALLOC_ARENA_MAX=2 \
     OMP_NUM_THREADS=1
 
-RUN mkdir -p /data/chroma_db && chown -R user:user /data /app
+RUN mkdir -p /data/chroma_db && chown -R user:user /data /app /home/user
 
 USER user
 EXPOSE 7860
