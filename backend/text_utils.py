@@ -37,9 +37,9 @@ _PUNCT_FIXES = {
 }
 
 # Zero-width joiner/non-joiner are stripped above as invisible noise in Latin
-# text, but they are meaningful in Devanagari conjuncts, so they are restored
-# for text that actually contains Devanagari.
-_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+# text, but they are meaningful in Devanagari and Telugu conjuncts, so they are
+# restored for text that actually contains either script.
+_DEVANAGARI = re.compile(r"[ऀ-ॿఀ-౿]")
 
 
 def normalize_text(text: str) -> str:

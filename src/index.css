@@ -11,8 +11,8 @@
   --color-truth-trust: #17C3A0;
 
   --font-script: "Imperial Script", cursive;
-  --font-body: "Playfair Display", Georgia, serif;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-body: "Playfair Display", "Noto Sans Telugu", Georgia, serif;
+  --font-sans: "Inter", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", monospace;
 
   /* Champagne & Cyan compatibility fallback tokens */
@@ -45,7 +45,7 @@ html {
   scroll-behavior: smooth;
   background-color: var(--page-bg);
   color: var(--page-fg);
-  font-family: "Playfair Display", Georgia, serif;
+  font-family: "Playfair Display", "Noto Sans Telugu", Georgia, serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -78,21 +78,21 @@ body {
   font-family: "Imperial Script", cursive;
 }
 .font-editorial {
-  font-family: "Playfair Display", Georgia, serif;
+  font-family: "Playfair Display", "Noto Sans Telugu", Georgia, serif;
 }
 /* Used only by the hero subtitle. Not a global font change. */
 .font-gideon {
-  font-family: "Gideon Roman", "Playfair Display", Georgia, serif;
+  font-family: "Gideon Roman", "Playfair Display", "Noto Sans Telugu", Georgia, serif;
 }
 /* Hero tagline only. Display-optical serif: characterful but readable at
    large sizes, unlike the calligraphic script it replaces. */
 .font-hero-accent {
-  font-family: "Fraunces", "Playfair Display", Georgia, serif;
+  font-family: "Fraunces", "Playfair Display", "Noto Sans Telugu", Georgia, serif;
   font-optical-sizing: auto;
   font-variation-settings: "SOFT" 40, "WONK" 1;
 }
 .font-sans-display {
-  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  font-family: "Inter", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
 }
 .font-mono-code {
   font-family: "IBM Plex Mono", monospace;

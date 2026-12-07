@@ -2,6 +2,7 @@ import React from 'react';
 import { IncidentClaim, MainAppPage } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
+import { OriginalPost } from '../components/LanguageBadge';
 import { AgentIcon } from '../components/ui/AgentIcon';
 import { NetworkGraphVisualizer } from '../components/NetworkGraphVisualizer';
 import { formatReach, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
@@ -23,6 +24,7 @@ export const InvestigationPage = ({
       <PageHeader kicker={t('inv.kicker')} title={t('inv.title')} subtitle={STAGE_LABEL[currentIncident.currentStage]} />
       <div className={`premium-card p-6 border-l-4 ${tone.border.replace('border-', 'border-l-')}`}>
         <p className="text-lg text-slate-100">“{currentIncident.claimText}”</p>
+        <OriginalPost incident={currentIncident} />
         <div className="flex flex-wrap gap-6 mt-4 text-xs font-mono text-slate-400">
           <span>Confidence <b className="text-white">{currentIncident.detector?.confidence ?? 'N/A'}%</b></span>
           <span>Severity <b className={`${tone.text} uppercase`}>{sev}</b></span>

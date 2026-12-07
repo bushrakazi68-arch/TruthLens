@@ -1,5 +1,5 @@
 /**
- * UI string catalogue for English, Hindi and Marathi.
+ * UI string catalogue for English, Hindi, Marathi and Telugu.
  *
  * Only interface chrome lives here. Agent output (claims, rationales,
  * counter-narratives) is generated text and is translated at request time by
@@ -8,12 +8,13 @@
  * grounding the whole system depends on.
  */
 
-export type Lang = 'en' | 'hi' | 'mr';
+export type Lang = 'en' | 'hi' | 'mr' | 'te';
 
 export const LANGUAGES: { code: Lang; label: string; native: string }[] = [
   { code: 'en', label: 'English', native: 'English' },
   { code: 'hi', label: 'Hindi', native: 'हिंदी' },
   { code: 'mr', label: 'Marathi', native: 'मराठी' },
+  { code: 'te', label: 'Telugu', native: 'తెలుగు' },
 ];
 
 type Dict = Record<string, string>;
@@ -368,7 +369,120 @@ const mr: Dict = {
   'domain.other': 'इतर',
 };
 
-export const TRANSLATIONS: Record<Lang, Dict> = { en, hi, mr };
+const te: Dict = {
+  'nav.dashboard': 'డాష్‌బోర్డ్',
+  'nav.liveClaims': 'ప్రత్యక్ష క్లెయిమ్‌లు',
+  'nav.investigation': 'దర్యాప్తు',
+  'nav.spread': 'వ్యాప్తి',
+  'nav.evidence': 'ఆధారాలు',
+  'nav.counterNarrative': 'ప్రతి-కథనం',
+  'nav.queue': 'క్యూ',
+  'nav.pullLive': 'లైవ్ తీసుకురా',
+  'nav.pulling': 'తెస్తున్నాం',
+  'nav.injectSignal': 'సంకేతం చేర్చు',
+  'nav.tagline': 'ఏజెంటిక్ ఏఐ వ్యవస్థ',
+
+  'dash.kicker': 'కార్యకలాపాలు',
+  'dash.title': 'తప్పుడు సమాచార నిఘా కేంద్రం',
+  'dash.subtitle': 'తప్పుడు సమాచారాన్ని రియల్ టైమ్‌లో పర్యవేక్షించండి, దర్యాప్తు చేయండి, అడ్డుకట్ట వేయండి.',
+  'dash.liveMonitoring': 'ప్రత్యక్ష పర్యవేక్షణ',
+  'dash.flaggedClaims': 'గుర్తించిన క్లెయిమ్‌లు',
+  'dash.activeInvestigations': 'కొనసాగుతున్న దర్యాప్తులు',
+  'dash.highSeverity': 'అధిక తీవ్రత',
+  'dash.claimsReviewed': 'సమీక్షించిన క్లెయిమ్‌లు',
+  'dash.verifiedSources': 'ధృవీకరించిన మూలాలు',
+  'dash.avgResponse': 'సగటు ప్రతిస్పందన (సె.)',
+  'dash.activity': 'తప్పుడు సమాచార కార్యకలాపం',
+  'dash.claimSeverity': 'క్లెయిమ్ తీవ్రత',
+  'dash.noClaims': 'గత 24 గంటల్లో ఏ క్లెయిమ్ ప్రాసెస్ కాలేదు.',
+
+  'claims.kicker': 'పర్యవేక్షణ',
+  'claims.title': 'ప్రత్యక్ష క్లెయిమ్ మానిటర్',
+  'claims.subtitle': 'వస్తున్న క్లెయిమ్‌లు, వాటి తీవ్రత, మూలం, ప్రాసెసింగ్ దశతో సహా.',
+  'claims.domain': 'రంగం',
+  'claims.status': 'స్థితి',
+  'claims.all': 'అన్నీ',
+  'claims.investigate': 'దర్యాప్తు చేయి',
+  'claims.viewAnalysis': 'విశ్లేషణ చూడండి',
+  'claims.confidence': 'నమ్మకం',
+  'claims.origin': 'మూలం',
+  'claims.spread': 'వ్యాప్తి',
+  'claims.evidence': 'ఆధారాలు',
+  'claims.stage': 'దశ',
+  'claims.none': 'ఇంకా క్లెయిమ్‌లు లేవు. మూలాల నుండి తెచ్చేందుకు "లైవ్ తీసుకురా" నొక్కండి.',
+
+  'inv.kicker': 'కేసు ఫైల్',
+  'inv.title': 'క్లెయిమ్ దర్యాప్తు',
+  'inv.detection': 'గుర్తింపు',
+  'inv.claimDetector': 'క్లెయిమ్ గుర్తింపు ఏజెంట్',
+  'inv.origin': 'మూలం',
+  'inv.originTracer': 'మూలం అన్వేషణ ఏజెంట్',
+  'inv.spreadPrediction': 'వ్యాప్తి అంచనా',
+  'inv.spreadPredictor': 'వ్యాప్తి అంచనా ఏజెంట్',
+  'inv.analysing': 'క్లెయిమ్‌ను విశ్లేషిస్తున్నాం…',
+  'inv.severity': 'తీవ్రత',
+  'inv.timestamp': 'సమయం',
+  'inv.noIncident': 'ఏ ఘటనా ఎంచుకోలేదు.',
+
+  'cn.title': 'RAG ప్రతి-కథనం & మానవ సమీక్ష ద్వారం',
+  'cn.draft': 'రూపొందించిన ప్రతి-కథనం ముసాయిదా',
+  'cn.approve': 'ఆమోదించు',
+  'cn.reject': 'తిరస్కరించు',
+  'cn.release': 'విడుదల చేయి',
+  'cn.nothingToRelease': 'విడుదల చేయడానికి ఏమీ లేదు — ఈ క్లెయిమ్‌కు ప్రతి-కథనం రూపొందలేదు.',
+  'cn.auditTrail': 'ఆడిట్ చరిత్ర',
+  'cn.eventsRecorded': 'ఘటనలు Neo4j లో నమోదయ్యాయి.',
+  'cn.noEvents': 'ఈ క్లెయిమ్‌కు ఆడిట్ ఘటనలు లేవు.',
+
+  'chain.verified': 'ఆడిట్ చైన్ ధృవీకరించబడింది',
+  'chain.broken': 'ఆడిట్ చైన్ తెగిపోయింది',
+  'chain.notChained': 'చైన్‌లో లేదు',
+  'chain.checking': 'ఆడిట్ చైన్‌ను ధృవీకరిస్తున్నాం…',
+  'chain.unavailable': 'చైన్ సమగ్రత అందుబాటులో లేదు — బ్యాకెండ్‌ను చేరలేకపోయాం.',
+  'chain.events': 'ఘటనలు',
+  'chain.tip': 'చివరి హ్యాష్',
+  'chain.event': 'ఘటన',
+  'chain.legacy': 'ఘటనలు సమగ్రత తనిఖీకి ముందివి — ధృవీకరించడానికి ఏమీ లేదు.',
+
+  'ev.kicker': 'జ్ఞాన భాండాగారం',
+  'ev.title': 'ఆధారాల సమీక్ష',
+  'ev.subtitle': 'ప్రతి-కథనాలకు ఆధారంగా సేకరించిన వాస్తవ-తనిఖీ పత్రాలు.',
+  'ev.documents': 'పత్రాలు',
+  'ev.publisher': 'ప్రచురణకర్త',
+  'ev.usedBy': 'వినియోగించినది',
+
+  'common.backendOffline': 'బ్యాకెండ్‌ను చేరలేకపోయాం. కింద ఉన్నది ప్రత్యక్ష డేటా కాదు.',
+  'common.loading': 'లోడ్ అవుతోంది…',
+  'common.language': 'భాష',
+  'common.translate': 'అనువదించు',
+  'common.showOriginal': 'అసలు చూపించు',
+  'common.translating': 'అనువదిస్తున్నాం…',
+  'common.translatedNote': 'అసలు ఆంగ్ల విశ్లేషణకు యంత్ర అనువాదం.',
+
+  'spread.kicker': 'వ్యాప్తి క్రమం',
+  'spread.title': 'వ్యాప్తి నిఘా',
+  'spread.subtitle': 'క్లెయిమ్‌ను ప్రచారం చేసిన మూలాలు, ప్రభావితమయ్యే అవకాశం ఉన్న వర్గాలు, 6 గంటల్లో అంచనా చేరువ.',
+
+  'ev.kicker2': 'ధృవీకరణ',
+  'ev.title2': 'ఆధారాలు & మానవ సమీక్ష',
+  'ev.subtitle2': 'ప్రతి-కథనాన్ని రాయడానికి ఉపయోగించే వాస్తవ-తనిఖీ సంగ్రహం, అంశాల వారీగా, అలాగే మనిషి నిర్ణయం కోసం ఎదురుచూస్తున్న క్లెయిమ్‌లు.',
+  'ev.pickCategory': 'ఆధారాలు చూడటానికి అంశాన్ని ఎంచుకోండి',
+  'ev.pickHint': 'సంగ్రహంలో {n} పత్రాలు ఉన్నాయి. ఆ అంశం కింద ఉన్న వాస్తవ-తనిఖీలను మాత్రమే చూడటానికి కింద ఒక అంశాన్ని ఎంచుకోండి.',
+  'ev.backToCategories': 'అన్ని అంశాలు',
+  'ev.showingFrom': 'ఈ అంశం కింద ఆధారాలు',
+  'ev.docsInCategory': 'పత్రాలు',
+  'ev.noneInCategory': 'ఈ అంశంలో ఇంకా పత్రాలు లేవు.',
+
+  'domain.public_health': 'ప్రజారోగ్యం',
+  'domain.elections_civic': 'ఎన్నికలు & పౌర అంశాలు',
+  'domain.emergency_disaster': 'విపత్తులు & అత్యవసరాలు',
+  'domain.financial_panic': 'ఆర్థికం & మార్కెట్లు',
+  'domain.geopolitics': 'భౌగోళిక రాజకీయాలు',
+  'domain.science_tech': 'సైన్స్ & టెక్నాలజీ',
+  'domain.other': 'ఇతరాలు',
+};
+
+export const TRANSLATIONS: Record<Lang, Dict> = { en, hi, mr, te };
 
 /** Falls back to English, then to the key itself, so a missing string is never blank. */
 export function translate(lang: Lang, key: string): string {

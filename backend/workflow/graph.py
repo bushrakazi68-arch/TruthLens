@@ -8,6 +8,7 @@ from graph.neo4j_client import (
     add_claim_alias,
 )
 from storage.claim_index import resolve_claim
+from language import detect_language
 from typing import TypedDict
 
 from langgraph.graph import StateGraph, END
@@ -33,6 +34,7 @@ class MisinformationState(TypedDict, total=False):
     author: str
     published_at: str
     suspicion_score: float
+    language: str         # language the post was written in: en / hi / mr / te
     claim: str
     detection_confidence: float
     severity: int
@@ -102,6 +104,9 @@ def detect_node(state: MisinformationState):
             "author": state.get("author", ""),
             "published_at": state.get("published_at", ""),
             "suspicion_score": float(state.get("suspicion_score", 0.0)),
+            # `claim` above is always English (the pipeline reasons in English);
+            # `language` records what the original post was written in.
+            "language": state.get("language") or detect_language(state["text"]),
         }
 
         create_claim_node(canonical)

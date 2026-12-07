@@ -4,6 +4,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from text_utils import normalize_text
+from language import detect_language
 
 from ingestion.news_ingestion import fetch_news_articles
 from ingestion.youtube_ingestion import fetch_youtube_videos
@@ -111,6 +112,25 @@ _SUSPICION_WORDS = [
     "share", "before", "deleted", "proof", "100%", "guaranteed",
 ]
 
+# The same ranking cues for Telugu, Hindi and Marathi posts. Without these an
+# Indic-script post scores 0.0, loses the top-N cut to any English post, and is
+# never analysed - so adding the feeds alone would change nothing visible.
+# They are word stems (Indic words inflect), matched as substrings, and like the
+# English list they only RANK posts; the detector still makes the call.
+_SUSPICION_PHRASES_INDIC = [
+    # Telugu
+    "వైరల్", "షేర్ చేయండి", "ఫార్వర్డ్", "కుట్ర", "అద్భుత", "హెచ్చరిక",
+    "షాకింగ్", "ఫేక్", "వదంతు", "పుకార్", "దాచి", "అసలు నిజం", "అత్యవసర",
+    "బ్రేకింగ్", "నిజమేనా",
+    # Hindi
+    "वायरल", "शेयर करें", "फॉरवर्ड", "चमत्कारी", "साजिश", "अफवाह",
+    "छिपा रही", "छुपा रही", "बड़ा खुलासा", "चौंकाने वाला", "फर्जी",
+    "सावधान", "सच्चाई", "ब्रेकिंग",
+    # Marathi
+    "व्हायरल", "शेअर करा", "चमत्कारिक", "कटकारस्थान", "अफवा",
+    "खळबळजनक", "धक्कादायक",
+]
+
 
 def _suspicion_score(text: str) -> float:
     """Heuristic 0..~1 score: higher = more likely to be misinformation."""
@@ -122,6 +142,9 @@ def _suspicion_score(text: str) -> float:
 
     for phrase in _SUSPICION_PHRASES:
         if phrase in lowered:
+            score += 2.0
+    for phrase in _SUSPICION_PHRASES_INDIC:
+        if phrase in text:
             score += 2.0
     for word in _SUSPICION_WORDS:
         if word in lowered.split():
@@ -241,6 +264,7 @@ def fetch_all_posts(
         if _is_duplicate(text):
             continue
         post["text"] = text
+        post["language"] = detect_language(text, post.pop("language_hint", None))
         post["ingested_at"] = datetime.utcnow().isoformat()
         post["suspicion_score"] = _suspicion_score(text)
         unique_posts.append(post)
@@ -287,5 +311,6 @@ def fetch_single_post(text: str, source: str = "manual") -> dict:
         "platform": platform,
         "url": "",
         "author": "manual_submission",
+        "language": detect_language(cleaned),
         "ingested_at": datetime.utcnow().isoformat()
     }

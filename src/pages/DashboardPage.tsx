@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { IncidentClaim, MainAppPage, SystemMetrics } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
+import { LanguageBadge } from '../components/LanguageBadge';
 import { CountUp } from '../components/ui/CountUp';
 import { formatReach, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
 
@@ -156,6 +157,9 @@ export const DashboardPage = ({
                   <span className="text-slate-400">{STAGE_LABEL[inc.currentStage]}</span>
                 </div>
                 <p className="text-sm text-slate-100 mt-2 line-clamp-2">“{inc.title}”</p>
+                {inc.ingestion.language && inc.ingestion.language !== 'en' && (
+                  <div className="mt-1"><LanguageBadge incident={inc} /></div>
+                )}
                 <div className="grid grid-cols-4 gap-2 mt-3 text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Conf {inc.detector?.confidence ?? '—'}%</span>
                   <span>

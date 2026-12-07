@@ -371,6 +371,7 @@ function toIncident(c: Record<string, any>): IncidentClaim {
       engagement: { reposts: 0, likes: 0, views: 0 }, // not tracked by the backend
       mediaType: 'text',
       mediaUrl: c.url || undefined,
+      language: ['en', 'hi', 'mr', 'te'].includes(c.language) ? c.language : undefined,
     },
     detector,
     origin,

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
+import { LanguageBadge, OriginalPost } from '../components/LanguageBadge';
 import { formatReach, reviewLabel, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
 
 export const LiveClaimsPage = ({
@@ -93,9 +94,11 @@ export const LiveClaimsPage = ({
                   <span className={`px-2 py-0.5 rounded border uppercase tracking-widest font-bold ${tone.text} ${tone.border} ${tone.bg}`}>
                     {sev}
                   </span>
+                  <LanguageBadge incident={inc} />
                   <span className="text-slate-500">{inc.ingestion.timestamp}</span>
                 </div>
                 <p className="text-slate-100">“{inc.claimText}”</p>
+                <OriginalPost incident={inc} />
                 <div className="flex flex-wrap gap-4 mt-3 text-[11px] uppercase tracking-wider text-slate-400">
                   <span>Confidence {inc.detector?.confidence ?? '—'}%</span>
                   <span>Origin {inc.origin?.patientZero.username ?? 'Tracing…'}</span>

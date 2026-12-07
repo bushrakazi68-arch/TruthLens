@@ -1,5 +1,5 @@
 """
-On-demand translation of agent output into Hindi and Marathi.
+On-demand translation of agent output into Hindi, Marathi and Telugu.
 
 Why this is done at display time rather than at generation time:
 
@@ -23,6 +23,7 @@ from text_utils import normalize_text
 LANGUAGE_NAMES = {
     "hi": "Hindi (Devanagari script)",
     "mr": "Marathi (Devanagari script)",
+    "te": "Telugu (Telugu script)",
     "en": "English",
 }
 

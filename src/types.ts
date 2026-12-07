@@ -154,6 +154,8 @@ export interface IngestionSignal {
   };
   mediaType: 'text' | 'image_meme' | 'screenshot' | 'video_clip';
   mediaUrl?: string;
+  /** Language the original post was written in. `content` stays in that language. */
+  language?: 'en' | 'hi' | 'mr' | 'te';
 }
 
 export interface DetectorAnalysis {

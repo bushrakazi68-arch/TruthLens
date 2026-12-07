@@ -115,6 +115,7 @@ def _graph_input(post: dict) -> dict:
         "author": post.get("author", ""),
         "published_at": post.get("published_at", ""),
         "suspicion_score": float(post.get("suspicion_score", 0.0)),
+        "language": post.get("language", ""),
     }
 
 

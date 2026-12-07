@@ -159,6 +159,24 @@ curl -X POST "http://127.0.0.1:8000/api/ingest/bulk?max_total=10"
 
 ---
 
+## Languages
+
+Posts are ingested in **English, Hindi, Marathi and Telugu**. The RSS layer reads about 30 feeds,
+including Telugu outlets (BBC Telugu, Sakshi, TV9 Telugu, NTV Telugu, 10TV, Namasthe Telangana,
+Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
+
+- **Tagging.** Each post is tagged `en` / `hi` / `mr` / `te` by Unicode script (`backend/language.py`).
+  Script cannot separate Hindi from Marathi, so the Marathi feeds carry a hint.
+- **Ranking.** The pre-LLM suspicion ranking has Telugu, Hindi and Marathi vocabulary; without it a
+  non-English post scores zero and never survives the top-N cut.
+- **One English claim.** The Claim Detector answers in English whatever the post's language, so a
+  Telugu and an English report of the same assertion resolve onto one claim, and retrieval runs
+  against the English evidence corpus. The original post is stored and shown beside the claim.
+- **Interface and output.** The UI has English, Hindi, Marathi and Telugu buttons; agent output is
+  translated on request through `POST /api/translate` and labelled as machine translation.
+
+Feeds are fetched in parallel with a 12-second timeout each, and a failing feed is skipped.
+
 ## Lightweight deployment build
 
 The spread predictor assembles each claim's propagation graph with PyTorch Geometric **when it is
@@ -225,7 +243,10 @@ Stated plainly so the output is not over-interpreted.
 - **Publication is simulated.** Nothing is transmitted to any external platform or authority.
 - **Coverage is partial.** Three sources are live; Reddit, Telegram, X and TikTok are implemented
   but inactive pending credentials. Closed messaging platforms are not reachable via public APIs.
-- **English text only.** Multilingual and image/video claims are out of scope.
+- **Text claims only, with English at the centre.** Telugu, Hindi and Marathi posts are ingested
+  and analysed (see *Languages* below), but the agents reason over an English translation of the
+  claim, the evidence corpus is English, and Telugu/Hindi/Marathi translation of the output is
+  machine translation. Image and video claims are out of scope.
 - **Legacy audit events are unchained.** Events written before hashing was introduced carry no
   digest and are reported as `not_chained` rather than being retro-hashed — a hash computed after
   the fact would certify the current state, not the original.
@@ -238,6 +259,7 @@ Stated plainly so the output is not over-interpreted.
 backend/
   agents/        the four analytical agents
   ingestion/     ingestion manager + seven platform connectors
+  language.py    script-based language tagging (en / hi / mr / te)
   storage/       vector store, canonical claim index, corpus seeding
   graph/         Neo4j client, Cypher operations, audit hash chain
   workflow/      LangGraph state graph and shared state

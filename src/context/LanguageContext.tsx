@@ -18,7 +18,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [lang, setLangState] = useState<Lang>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === 'en' || saved === 'hi' || saved === 'mr') return saved;
+      if (saved === 'en' || saved === 'hi' || saved === 'mr' || saved === 'te') return saved;
     } catch {
       // storage can be unavailable (private mode); fall through to default
     }

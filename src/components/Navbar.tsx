@@ -39,7 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <nav className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-md sticky top-0 z-50">
       <div className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-3">
+        <div className="flex flex-wrap items-center justify-between min-h-16 py-2 gap-x-3 gap-y-2">
           <button className="flex items-center gap-3 group" onClick={() => setActivePage('home')}>
             <div className="relative flex items-center justify-center">
               <img
@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="hidden md:block text-[10px] font-mono text-slate-500 mr-1">
               {t('nav.queue')} {metrics.gatedReviewQueueLength}
             </div>
