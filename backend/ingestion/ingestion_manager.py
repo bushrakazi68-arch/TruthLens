@@ -167,6 +167,77 @@ def _suspicion_score(text: str) -> float:
     return round(min(score / 8.0, 1.0), 3)
 
 
+# Slots reserved for each non-English language in a capped batch. Pure ranking
+# by suspicion never picks a Telugu or Hindi post: English YouTube/NewsAPI items
+# about "conspiracy" or "cancer cure" outscore every regional-language headline,
+# so a pull would contain no Telugu at all however many Telugu feeds are wired
+# up. Reserved slots take the best-scoring posts of that language; the rest of
+# the batch is still filled strictly by score.
+#
+# Telugu gets the most slots because the detector drops neutral regional news
+# (about 1 in 2 reserved posts survive), so a smaller quota would often leave
+# no Telugu claim on screen. Override with PULL_LANGUAGE_QUOTA="te=3,hi=2,mr=1";
+# set it to "" to switch the reservation off.
+_DEFAULT_QUOTA = "te=3,hi=2,mr=1"
+
+
+def _parse_quota(raw: str) -> dict[str, int]:
+    quota: dict[str, int] = {}
+    for part in (raw or "").split(","):
+        lang, _, n = part.partition("=")
+        lang = lang.strip()
+        if lang in ("te", "hi", "mr") and n.strip().isdigit():
+            quota[lang] = int(n)
+    return quota
+
+
+LANGUAGE_QUOTA = _parse_quota(os.getenv("PULL_LANGUAGE_QUOTA", _DEFAULT_QUOTA))
+# Never let reserved slots crowd out more than this share of the batch.
+_MAX_RESERVED_SHARE = 0.6
+_LANGUAGE_ORDER = ("te", "hi", "mr")
+
+
+def _language_mix(posts: list[dict]) -> str:
+    counts: dict[str, int] = {}
+    for p in posts:
+        lang = p.get("language", "en")
+        counts[lang] = counts.get(lang, 0) + 1
+    return ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+
+
+def _select_posts(ranked: list[dict], max_total: int) -> list[dict]:
+    """
+    `ranked` is sorted by suspicion, best first. Returns `max_total` posts:
+    first up to LANGUAGE_QUOTA[lang] of the best posts in each non-English
+    language (taken round-robin so one language cannot use every reserved
+    slot), then the highest-scoring of what remains. The result is returned
+    best-score first.
+    """
+    reserve_cap = min(int(max_total * _MAX_RESERVED_SHARE), max_total)
+    by_lang = {
+        lang: [p for p in ranked if p.get("language") == lang]
+        for lang in _LANGUAGE_ORDER
+    }
+
+    chosen: list[dict] = []
+    for round_no in range(max(LANGUAGE_QUOTA.values(), default=0)):
+        for lang in _LANGUAGE_ORDER:
+            if len(chosen) >= reserve_cap:
+                break
+            if round_no < LANGUAGE_QUOTA.get(lang, 0) and round_no < len(by_lang[lang]):
+                chosen.append(by_lang[lang][round_no])
+
+    taken = {id(p) for p in chosen}
+    for p in ranked:
+        if len(chosen) >= max_total:
+            break
+        if id(p) not in taken:
+            chosen.append(p)
+
+    chosen.sort(key=lambda p: p["suspicion_score"], reverse=True)
+    return chosen
+
+
 def fetch_all_posts(
     include_news: bool = True,
     include_youtube: bool = True,
@@ -271,16 +342,16 @@ def fetch_all_posts(
 
     print(f"Total after dedup: {len(unique_posts)} unique posts")
 
-    # Rank by suspicion and keep only the top `max_total`.
+    # Rank by suspicion and keep only the top `max_total`, with a few slots
+    # reserved for each non-English language (see _select_posts).
     unique_posts.sort(key=lambda p: p["suspicion_score"], reverse=True)
     if max_total and len(unique_posts) > max_total:
-        kept = unique_posts[:max_total]
-        cutoff = kept[-1]["suspicion_score"]
+        dropped = len(unique_posts) - max_total
+        unique_posts = _select_posts(unique_posts, max_total)
         print(
-            f"Ranked by suspicion; keeping top {max_total} "
-            f"(score >= {cutoff}), dropping {len(unique_posts) - max_total}"
+            f"Ranked by suspicion; keeping {max_total} "
+            f"(languages: {_language_mix(unique_posts)}), dropping {dropped}"
         )
-        unique_posts = kept
 
     for p in unique_posts:
         print(f"  score={p['suspicion_score']:.2f} [{p.get('platform','?')}] {p['text'][:80]}")

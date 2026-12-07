@@ -126,6 +126,106 @@ class TestIndicSuspicionRanking(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
+# Batch selection: reserved slots per language
+# --------------------------------------------------------------------------
+def _ranked(counts, english=20):
+    """English posts score 0.9 down; regional posts score far lower - the real
+    situation that left Telugu out of every pull."""
+    posts = [{"text": f"en {i}", "language": "en", "suspicion_score": 0.9 - i * 0.01}
+             for i in range(english)]
+    for lang, n in counts.items():
+        posts += [{"text": f"{lang} {i}", "language": lang, "suspicion_score": 0.2 - i * 0.01}
+                  for i in range(n)]
+    return sorted(posts, key=lambda p: p["suspicion_score"], reverse=True)
+
+
+def _mix(posts):
+    out = {}
+    for p in posts:
+        out[p["language"]] = out.get(p["language"], 0) + 1
+    return out
+
+
+class TestLanguageQuota(unittest.TestCase):
+    def setUp(self):
+        quota = mock.patch.object(im, "LANGUAGE_QUOTA", {"te": 3, "hi": 2, "mr": 1})
+        quota.start()
+        self.addCleanup(quota.stop)
+
+    def test_TC150_pure_ranking_would_pick_no_regional_post(self):
+        ranked = _ranked({"te": 8, "hi": 8, "mr": 8})
+        self.assertEqual(_mix(ranked[:10]), {"en": 10})        # the bug being fixed
+
+    def test_TC151_reserved_slots_give_each_language_its_share(self):
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8, "mr": 8}), 10)
+        self.assertEqual(_mix(chosen), {"en": 4, "te": 3, "hi": 2, "mr": 1})
+
+    def test_TC152_the_batch_size_is_exact_and_has_no_duplicates(self):
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8, "mr": 8}), 10)
+        self.assertEqual(len(chosen), 10)
+        self.assertEqual(len({p["text"] for p in chosen}), 10)
+
+    def test_TC153_the_best_scoring_post_of_each_language_is_the_one_reserved(self):
+        chosen = [p["text"] for p in im._select_posts(_ranked({"te": 8}), 10)]
+        for name in ("te 0", "te 1", "te 2"):
+            self.assertIn(name, chosen)
+        self.assertNotIn("te 3", chosen)
+
+    def test_TC154_a_language_with_no_posts_does_not_waste_its_slots(self):
+        chosen = im._select_posts(_ranked({"te": 8}), 10)
+        self.assertEqual(_mix(chosen), {"en": 7, "te": 3})
+
+    def test_TC155_a_language_with_fewer_posts_than_its_quota_gives_what_it_has(self):
+        chosen = im._select_posts(_ranked({"te": 1}), 10)
+        self.assertEqual(_mix(chosen), {"en": 9, "te": 1})
+
+    def test_TC156_reserved_slots_never_take_more_than_60_percent_of_a_small_batch(self):
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8, "mr": 8}), 5)
+        self.assertEqual(len(chosen), 5)
+        regional = sum(1 for p in chosen if p["language"] != "en")
+        self.assertLessEqual(regional, 3)
+        self.assertGreaterEqual(_mix(chosen).get("en", 0), 2)
+
+    def test_TC157_telugu_is_served_first_when_the_batch_is_small(self):
+        # 60% of 3 allows one reserved slot, and it goes to Telugu.
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8, "mr": 8}), 3)
+        self.assertEqual([p["language"] for p in chosen if p["language"] != "en"], ["te"])
+        # 60% of 5 allows three: Telugu, Hindi, Marathi in that order.
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8, "mr": 8}), 5)
+        self.assertEqual(sorted(p["language"] for p in chosen if p["language"] != "en"),
+                         ["hi", "mr", "te"])
+
+    def test_TC158_the_result_is_ordered_best_score_first(self):
+        chosen = im._select_posts(_ranked({"te": 8, "hi": 8}), 10)
+        scores = [p["suspicion_score"] for p in chosen]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_TC159_an_empty_quota_switches_the_reservation_off(self):
+        with mock.patch.object(im, "LANGUAGE_QUOTA", {}):
+            chosen = im._select_posts(_ranked({"te": 8, "hi": 8}), 10)
+        self.assertEqual(_mix(chosen), {"en": 10})
+
+    def test_TC160_quota_setting_parses_and_ignores_junk(self):
+        self.assertEqual(im._parse_quota("te=3,hi=2,mr=1"), {"te": 3, "hi": 2, "mr": 1})
+        self.assertEqual(im._parse_quota("te=5, xx=9, hi=abc, mr"), {"te": 5})
+        self.assertEqual(im._parse_quota(""), {})
+        self.assertEqual(im._parse_quota(None), {})
+
+    def test_TC161_fetch_all_posts_applies_the_quota_end_to_end(self):
+        im._seen_hashes.clear()
+        news = [{"text": f"Cancer cure conspiracy hoax number {i}", "platform": "newsapi",
+                 "source": "x", "url": f"http://x/{i}"} for i in range(12)]
+        rss_posts = [{"text": f"{TELUGU_NEUTRAL} {i}", "platform": "rss", "source": "Sakshi",
+                      "url": f"http://t/{i}"} for i in range(5)]
+        with mock.patch.object(im, "fetch_news_articles", return_value=news), \
+             mock.patch.object(im, "fetch_youtube_videos", return_value=[]), \
+             mock.patch.object(im, "fetch_rss_articles", return_value=rss_posts):
+            posts = im.fetch_all_posts(max_total=10)
+        self.assertEqual(len(posts), 10)
+        self.assertEqual(sum(1 for p in posts if p["language"] == "te"), 3)
+
+
+# --------------------------------------------------------------------------
 # RSS: Telugu feeds present, fetched in parallel, one bad feed harms nothing
 # --------------------------------------------------------------------------
 RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -141,6 +241,17 @@ class TestRssFeeds(unittest.TestCase):
         for name in ("Sakshi", "TV9 Telugu", "NTV Telugu", "10TV", "BBC Telugu",
                      "Newsmeter Telugu", "Aaj Tak", "Dainik Bhaskar"):
             self.assertIn(name, rss.RSS_FEEDS)
+
+    def test_TC162_dead_feeds_are_not_configured(self):
+        for name in ("Maharashtra Times", "BOOM Live"):      # both return 404 today
+            self.assertNotIn(name, rss.RSS_FEEDS)
+
+    def test_TC163_every_language_hint_names_a_configured_feed(self):
+        for name in rss.FEED_LANGUAGE_HINT:
+            self.assertIn(name, rss.RSS_FEEDS)
+
+    def test_TC164_the_user_agent_is_the_one_verified_against_blocking_publishers(self):
+        self.assertEqual(rss._USER_AGENT, "Mozilla/5.0 (compatible; TruthLens/1.0)")
 
     def test_TC126_no_duplicate_feed_urls(self):
         urls = list(rss.RSS_FEEDS.values())

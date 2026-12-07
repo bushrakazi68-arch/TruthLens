@@ -16,12 +16,14 @@ MISINFORMATION_KEYWORDS = [
 ]
 
 
-# Languages requested from NewsAPI. Hindi ("hi") is supported by the API;
-# Marathi is not, so Marathi content is sourced from the RSS feeds instead.
-# Override with NEWS_LANGUAGES=en,hi in backend/.env.
+# Languages requested from NewsAPI. NewsAPI does NOT support Hindi, Marathi or
+# Telugu: it answers `language=hi` with an "invalid language" error, which cost
+# five wasted requests per pull against a 100/day free quota. Indian-language
+# content therefore comes from the RSS feeds (see rss_ingestion.py).
+# Override with NEWS_LANGUAGES=en,de in backend/.env.
 NEWS_LANGUAGES = [
     code.strip()
-    for code in os.getenv("NEWS_LANGUAGES", "en,hi").split(",")
+    for code in os.getenv("NEWS_LANGUAGES", "en").split(",")
     if code.strip()
 ]
 

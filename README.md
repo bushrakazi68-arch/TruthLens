@@ -167,8 +167,10 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
 
 - **Tagging.** Each post is tagged `en` / `hi` / `mr` / `te` by Unicode script (`backend/language.py`).
   Script cannot separate Hindi from Marathi, so the Marathi feeds carry a hint.
-- **Ranking.** The pre-LLM suspicion ranking has Telugu, Hindi and Marathi vocabulary; without it a
-  non-English post scores zero and never survives the top-N cut.
+- **Ranking and reserved slots.** The pre-LLM suspicion ranking has Telugu, Hindi and Marathi
+  vocabulary, and each pull reserves slots per language (`PULL_LANGUAGE_QUOTA`). Ranking alone
+  never picked a regional post: English YouTube/NewsAPI items about "conspiracy" outscore every
+  regional headline. NewsAPI does not support Hindi, Marathi or Telugu, so those come from RSS.
 - **One English claim.** The Claim Detector answers in English whatever the post's language, so a
   Telugu and an English report of the same assertion resolve onto one claim, and retrieval runs
   against the English evidence corpus. The original post is stored and shown beside the claim.
@@ -201,6 +203,7 @@ were set empirically, not assumed.
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
 | `PULL_MAX_TOTAL` | `10` | Posts analysed per background pull; lower it (for example `5`) on a small host |
+| `PULL_LANGUAGE_QUOTA` | `te=3,hi=2,mr=1` | Slots reserved per language in each pull, so Telugu/Hindi/Marathi posts are not crowded out by higher-scoring English ones (capped at 60% of the batch; empty turns it off) |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model used by agents 1, 2 and 4 |
 | `GROQ_MAX_ATTEMPTS` | `4` | Retries before a model call is abandoned |
 

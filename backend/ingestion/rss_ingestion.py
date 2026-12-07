@@ -9,7 +9,8 @@ import feedparser
 # All URLs below were health-checked and returning entries.
 # Removed: Reuters (feed discontinued), Associated Press (rsshub proxy 403).
 # Checked and dropped for Telugu: Eenadu (redirects to a page, no feed),
-# Andhra Jyothy (404), Telugu Samayam (404).
+# Andhra Jyothy (404), Telugu Samayam (404). Also removed: Maharashtra Times and
+# BOOM Live (both now 404; BOOM Live had been silently returning nothing).
 RSS_FEEDS = {
     "BBC News": "http://feeds.bbci.co.uk/news/rss.xml",
     "WHO": "https://www.who.int/rss-feeds/news-english.xml",
@@ -45,11 +46,9 @@ RSS_FEEDS = {
 
     # ── Marathi ──────────────────────────────────────────────
     "BBC Marathi": "https://feeds.bbci.co.uk/marathi/rss.xml",
-    "Maharashtra Times": "https://maharashtratimes.com/rssfeedstopstories.cms",
     "Loksatta": "https://www.loksatta.com/feed/",
 
     # ── Indian fact-checkers (English) ───────────────────────
-    "BOOM Live": "https://www.boomlive.in/feeds/feed.xml",
     "Factly": "https://factly.in/feed/",
     "Full Fact": "https://fullfact.org/feed/all/",
 }
@@ -58,11 +57,13 @@ RSS_FEEDS = {
 # Marathi feeds say so. Everything else is decided by the text itself.
 FEED_LANGUAGE_HINT = {
     "BBC Marathi": "mr",
-    "Maharashtra Times": "mr",
     "Loksatta": "mr",
 }
 
-_USER_AGENT = "Mozilla/5.0 (compatible; TruthLens/1.0; +feed-reader)"
+# Several Indian publishers (BOOM Hindi, Newsmeter) answer 403 to unusual or
+# library User-Agents. This exact string was checked against them; a variant
+# with a "+feed-reader" suffix was refused.
+_USER_AGENT = "Mozilla/5.0 (compatible; TruthLens/1.0)"
 _FETCH_TIMEOUT_S = 12
 _MAX_WORKERS = 8
 
