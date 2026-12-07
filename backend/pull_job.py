@@ -36,9 +36,14 @@ class PullJob:
         return {
             "state": "idle",      # idle | running | done | error
             "phase": "",          # human-readable step while running
-            "selected": 0,        # posts chosen for analysis
+            "selected": 0,        # posts chosen for analysis (fixed-batch pulls)
             "processed": 0,       # posts that went through the pipeline
             "failed": 0,          # posts whose pipeline run raised
+            # Per-language pulls keep analysing until each language has its
+            # share of claims, so progress is counted in claims, not posts.
+            "target": 0,          # claims wanted in total (0 = fixed-batch pull)
+            "kept": 0,            # claims stored so far (the detector drops the rest)
+            "by_language": {},    # {"te": {"kept": 3, "target": 5, "tried": 6}, ...}
             "error": None,
             "run_id": run_id,
             "_started": None,
@@ -48,6 +53,7 @@ class PullJob:
     # ── reading ───────────────────────────────────────────────
     def _snapshot_locked(self) -> dict:
         s = dict(self._s)
+        s["by_language"] = {k: dict(v) for k, v in self._s["by_language"].items()}
         started, finished = s.pop("_started"), s.pop("_finished")
         end = finished if finished is not None else time.time()
         s["started_at"] = (

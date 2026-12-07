@@ -196,9 +196,26 @@ function MisinformationContainmentApp() {
     selected: number;
     processed: number;
     failed: number;
+    /** Per-language pulls: claims wanted in total, claims stored so far, and the split. */
+    target?: number;
+    kept?: number;
+    by_language?: Record<string, { kept: number; target: number; tried: number }>;
     error: string | null;
     run_id: number;
   };
+
+  const PULL_LANGUAGE_NAMES: Record<string, string> = {
+    te: 'Telugu',
+    hi: 'Hindi',
+    en: 'English',
+    mr: 'Marathi',
+  };
+
+  /** "Telugu 5, Hindi 3, English 5, Marathi 4" - what a finished pull produced. */
+  const describePull = (s: PullStatus) =>
+    Object.entries(s.by_language ?? {})
+      .map(([lang, v]) => `${PULL_LANGUAGE_NAMES[lang] ?? lang} ${v.kept}`)
+      .join(', ');
 
   // Reset on every mount: React StrictMode (development) mounts, unmounts and
   // re-mounts once, which would otherwise leave this stuck at "unmounted".
@@ -253,7 +270,13 @@ function MisinformationContainmentApp() {
       }
 
       const handled = s.processed + s.failed;
-      setPullProgress(s.selected > 0 ? `${handled}/${s.selected}` : s.phase);
+      setPullProgress(
+        (s.target ?? 0) > 0
+          ? `${s.kept ?? 0}/${s.target}`
+          : s.selected > 0
+            ? `${handled}/${s.selected}`
+            : s.phase,
+      );
       if (handled !== lastDone) {
         lastDone = handled;
         await refreshClaims(true); // new claims appear as they finish
@@ -267,11 +290,15 @@ function MisinformationContainmentApp() {
         await refreshClaims(true);
         await refreshEvidence();
         setActivePage('live_claims');
+        const perLanguage = (s.target ?? 0) > 0;
+        const nothing = perLanguage ? (s.kept ?? 0) === 0 : s.selected === 0;
         showToast(
-          s.selected === 0
-            ? 'No new posts were returned by the sources (or all were already seen).'
-            : `Pull complete: ${s.processed} post(s) analysed${s.failed ? `, ${s.failed} failed` : ''}.`,
-          s.selected === 0 ? 'info' : 'success',
+          nothing
+            ? 'No new claims were found (the sources returned nothing new, or every post was ordinary news).'
+            : perLanguage
+              ? `Pull complete: ${s.kept} of ${s.target} claims (${describePull(s)}) from ${s.processed} posts analysed${s.failed ? `, ${s.failed} failed` : ''}.`
+              : `Pull complete: ${s.processed} post(s) analysed${s.failed ? `, ${s.failed} failed` : ''}.`,
+          nothing ? 'info' : 'success',
         );
         return;
       }

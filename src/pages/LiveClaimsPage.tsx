@@ -3,6 +3,7 @@ import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } 
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageBadge, OriginalPost } from '../components/LanguageBadge';
+import { LANGUAGES } from '../i18n/translations';
 import { formatReach, reviewLabel, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
 
 export const LiveClaimsPage = ({
@@ -18,11 +19,13 @@ export const LiveClaimsPage = ({
   const { t, td } = useLanguage();
   const [filter, setFilter] = useState('ALL');
   const [domain, setDomain] = useState<ClaimDomain | 'all'>('all');
+  const [postLanguage, setPostLanguage] = useState<'all' | 'en' | 'hi' | 'mr' | 'te'>('all');
   const chips = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NEW', 'UNDER REVIEW', 'RESOLVED'];
 
   const filtered = useMemo(() => {
     return incidents.filter((inc) => {
       if (domain !== 'all' && (inc.category || 'other') !== domain) return false;
+      if (postLanguage !== 'all' && (inc.ingestion.language ?? 'en') !== postLanguage) return false;
       const sev = severityOf(inc);
       const review = reviewLabel(inc);
       if (filter === 'ALL') return true;
@@ -32,7 +35,7 @@ export const LiveClaimsPage = ({
       if (filter === 'RESOLVED') return review === 'Resolved';
       return true;
     });
-  }, [incidents, filter, domain]);
+  }, [incidents, filter, domain, postLanguage]);
 
   // How many claims sit in each domain, so the filter row shows real counts.
   const domainCounts = useMemo(() => {
@@ -44,10 +47,38 @@ export const LiveClaimsPage = ({
     return m;
   }, [incidents]);
 
+  // Claims per language the post was written in (older claims carry no tag and are English).
+  const languageCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const inc of incidents) {
+      const k = inc.ingestion.language ?? 'en';
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  }, [incidents]);
+
   return (
     <div className="space-y-6">
       <PageHeader kicker={t('claims.kicker')} title={t('claims.title')} live subtitle={t('claims.subtitle')} />
       <div className="space-y-3">
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Language</span>
+          <button
+            onClick={() => setPostLanguage('all')}
+            className={`filter-chip ${postLanguage === 'all' ? 'active' : ''}`}
+          >
+            All ({incidents.length})
+          </button>
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              onClick={() => setPostLanguage(l.code)}
+              className={`filter-chip ${postLanguage === l.code ? 'active' : ''}`}
+            >
+              {l.native} ({languageCounts.get(l.code) ?? 0})
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-2 items-center">
           <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Domain</span>
           <button

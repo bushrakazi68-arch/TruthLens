@@ -10,7 +10,8 @@ import feedparser
 # Removed: Reuters (feed discontinued), Associated Press (rsshub proxy 403).
 # Checked and dropped for Telugu: Eenadu (redirects to a page, no feed),
 # Andhra Jyothy (404), Telugu Samayam (404). Also removed: Maharashtra Times and
-# BOOM Live (both now 404; BOOM Live had been silently returning nothing).
+# BOOM Live (both now 404; BOOM Live had been silently returning nothing), and
+# Loksatta (the feed answers but contains no entries).
 RSS_FEEDS = {
     "BBC News": "http://feeds.bbci.co.uk/news/rss.xml",
     "WHO": "https://www.who.int/rss-feeds/news-english.xml",
@@ -31,6 +32,7 @@ RSS_FEEDS = {
     "Aaj Tak": "https://www.aajtak.in/rssfeeds/?id=home",
     "BOOM Hindi": "https://hindi.boomlive.in/feed",
     "Vishvas News Hindi": "https://www.vishvasnews.com/feed/",
+    "Alt News Hindi": "https://www.altnews.in/hindi/feed/",
 
     # ── Telugu ───────────────────────────────────────────────
     "BBC Telugu": "https://feeds.bbci.co.uk/telugu/rss.xml",
@@ -46,7 +48,12 @@ RSS_FEEDS = {
 
     # ── Marathi ──────────────────────────────────────────────
     "BBC Marathi": "https://feeds.bbci.co.uk/marathi/rss.xml",
-    "Loksatta": "https://www.loksatta.com/feed/",
+    "TV9 Marathi": "https://tv9marathi.com/feed",
+    "ABP Majha": "https://marathi.abplive.com/home/feed",
+    "Saam TV": "https://www.saamtv.com/feed/",
+    "Maharashtra Desha": "https://www.maharashtradesha.com/feed",
+    "Vishvas News Marathi": "https://www.vishvasnews.com/marathi/feed/",
+    "FactCrescendo Marathi": "https://marathi.factcrescendo.com/feed/",
 
     # ── Indian fact-checkers (English) ───────────────────────
     "Factly": "https://factly.in/feed/",
@@ -57,7 +64,12 @@ RSS_FEEDS = {
 # Marathi feeds say so. Everything else is decided by the text itself.
 FEED_LANGUAGE_HINT = {
     "BBC Marathi": "mr",
-    "Loksatta": "mr",
+    "TV9 Marathi": "mr",
+    "ABP Majha": "mr",
+    "Saam TV": "mr",
+    "Maharashtra Desha": "mr",
+    "Vishvas News Marathi": "mr",
+    "FactCrescendo Marathi": "mr",
 }
 
 # Several Indian publishers (BOOM Hindi, Newsmeter) answer 403 to unusual or

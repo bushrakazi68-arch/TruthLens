@@ -177,9 +177,12 @@ class TestDetectorRouting(unittest.TestCase):
         self.assertEqual(r.claim, "original post text")     # falls back to the input
         self.assertEqual(r.status, "dropped")
 
-    def test_TC22_empty_llm_output_after_rate_limit_does_not_crash(self):
-        r = detect("", text="post")
-        self.assertEqual(r.status, "dropped")
+    def test_TC22_empty_llm_output_after_rate_limit_is_reported_not_silently_dropped(self):
+        # An empty answer is "could not judge", not a verdict: treating it as
+        # "dropped" threw the post away and marked it seen without it being read.
+        from agents.claim_detector import DetectorUnavailable
+        with self.assertRaises(DetectorUnavailable):
+            detect("", text="post")
 
     def test_TC23_unknown_category_falls_back_to_other(self):
         self.assertEqual(detect(_llm(category="aliens")).category, "other")

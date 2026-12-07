@@ -22,6 +22,12 @@ VALID_CATEGORIES = {
 }
 
 
+class DetectorUnavailable(RuntimeError):
+    """The model returned nothing (rate limit or outage). This is not a verdict:
+    callers must not treat the post as "dropped", or it would be thrown away and
+    remembered as seen without ever having been judged."""
+
+
 @dataclass
 class DetectionResult:
     claim: str
@@ -108,6 +114,8 @@ CATEGORY: one of public_health, elections_civic, emergency_disaster,
 """
 
     result = complete(prompt)
+    if not (result or "").strip():
+        raise DetectorUnavailable("The language model returned no answer (rate limit or outage).")
 
     def grab(pattern, default=""):
         m = re.search(pattern, result, re.IGNORECASE)

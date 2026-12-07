@@ -8,10 +8,10 @@ try:
 except Exception:
     pass
 
-from fastapi import FastAPI, BackgroundTasks
+from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from agents.narrative_drafter import draft_narrative
-from agents.claim_detector import detect_claim
+from agents.claim_detector import DetectorUnavailable, detect_claim
 from agents.origin_tracer import trace_origin
 from agents.spread_predictor import predict_spread
 from graph.neo4j_client import (
@@ -23,7 +23,14 @@ from graph.neo4j_client import (
     verify_claim_chain,
 )
 from workflow.graph import misinformation_graph, _claim_id
-from ingestion.ingestion_manager import fetch_all_posts, fetch_single_post, get_source_status
+from ingestion.ingestion_manager import (
+    PULL_LANGUAGES,
+    fetch_all_posts,
+    fetch_posts_by_language,
+    fetch_single_post,
+    get_source_status,
+    mark_seen,
+)
 from storage.vector_store import add_document, list_documents, count_documents
 from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
@@ -295,6 +302,16 @@ pull_job = PullJob()
 # PULL_MAX_TOTAL=5 (no code change) to shorten the wait and the memory peak.
 PULL_MAX_TOTAL = int(os.getenv("PULL_MAX_TOTAL", "10"))
 
+# Per-language pulls: work through each language's ranked posts until it has this
+# many claims (the detector drops ordinary news, so more posts than this are
+# analysed). 0 switches back to a fixed batch of PULL_MAX_TOTAL posts.
+PULL_CLAIMS_PER_LANGUAGE = int(os.getenv("PULL_CLAIMS_PER_LANGUAGE", "5"))
+# Hard limit on posts analysed for one language, so a language whose posts are
+# nearly all dropped cannot run the pull (and the Groq quota) without end.
+PULL_MAX_TRIES_PER_LANGUAGE = int(os.getenv("PULL_MAX_TRIES_PER_LANGUAGE", "20"))
+# Posts in a row the model could not judge (rate limit / outage) before the pull gives up.
+PULL_MAX_CONSECUTIVE_UNAVAILABLE = 3
+
 
 def _database_ready() -> bool:
     """Fast check that Neo4j accepts connections (the pipeline needs it)."""
@@ -307,7 +324,7 @@ def _database_ready() -> bool:
         return False
 
 
-def _run_pull(job: PullJob, sources: dict, max_total: int) -> None:
+def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0) -> None:
     """The work of one pull: check DB, fetch + rank posts, run each through the agents."""
     job.set(phase="checking the database")
     if not _database_ready():
@@ -315,8 +332,12 @@ def _run_pull(job: PullJob, sources: dict, max_total: int) -> None:
             "The graph database is unreachable. Check that the Neo4j instance is running."
         )
 
+    if per_language > 0 and not max_total:
+        _run_pull_by_language(job, sources, per_language)
+        return
+
     job.set(phase="fetching and ranking posts")
-    posts = fetch_all_posts(max_per_source=10, max_total=max_total, **sources)
+    posts = fetch_all_posts(max_per_source=10, max_total=max_total or PULL_MAX_TOTAL, **sources)
 
     job.set(phase="analysing posts", selected=len(posts))
     for post in posts:
@@ -328,6 +349,79 @@ def _run_pull(job: PullJob, sources: dict, max_total: int) -> None:
             job.bump("failed")
 
 
+def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> None:
+    """
+    Aim for `per_language` stored claims in each language (Telugu, Hindi,
+    English, Marathi).
+
+    Posts are analysed best-first within each language, one language after
+    another in turn, so every language fills at the same pace and the page shows
+    all of them early. A post the detector drops (ordinary news, a debunk) does
+    not count, so the next one is tried, up to PULL_MAX_TRIES_PER_LANGUAGE. A
+    language with too few usable posts simply ends with fewer claims; nothing is
+    padded or invented.
+    """
+    job.set(phase="fetching and ranking posts")
+    pools = fetch_posts_by_language(max_per_source=10, **sources)
+
+    langs = [lang for lang in PULL_LANGUAGES if pools.get(lang)]
+    stats = {lang: {"kept": 0, "target": per_language, "tried": 0} for lang in langs}
+    next_index = {lang: 0 for lang in langs}
+    job.set(
+        phase="analysing posts",
+        target=per_language * len(langs),
+        selected=sum(min(len(pools[l]), PULL_MAX_TRIES_PER_LANGUAGE) for l in langs),
+        by_language={k: dict(v) for k, v in stats.items()},
+    )
+
+    active = list(langs)
+    unavailable = 0                         # consecutive posts the model could not judge
+    while active:
+        for lang in list(active):
+            st = stats[lang]
+            i = next_index[lang]
+            if (
+                st["kept"] >= per_language
+                or i >= len(pools[lang])
+                or st["tried"] >= PULL_MAX_TRIES_PER_LANGUAGE
+            ):
+                active.remove(lang)
+                continue
+
+            post = pools[lang][i]
+            next_index[lang] = i + 1
+            try:
+                result = misinformation_graph.invoke(_graph_input(post))
+            except DetectorUnavailable:
+                # Not judged, so it does not count as a try and is not marked
+                # seen: a later pull can offer it again. If the model keeps
+                # refusing, stop instead of burning every post in the pool.
+                job.bump("failed")
+                unavailable += 1
+                if unavailable >= PULL_MAX_CONSECUTIVE_UNAVAILABLE:
+                    raise PullError(
+                        "The AI service is rate-limited or unavailable right now. "
+                        "Claims found so far are saved; try again in a few minutes."
+                    )
+                continue
+            except Exception as e:
+                print(f"[pull] pipeline error ({lang}): {type(e).__name__}: {e}")
+                st["tried"] += 1
+                mark_seen(post)
+                job.bump("failed")
+                job.set(by_language={k: dict(v) for k, v in stats.items()})
+                continue
+
+            unavailable = 0
+            st["tried"] += 1
+            mark_seen(post)                 # never offer this post to a later pull
+            job.bump("processed")
+            if (result or {}).get("detection_status") != "dropped":
+                st["kept"] += 1
+                job.bump("kept")
+            job.set(by_language={k: dict(v) for k, v in stats.items()})
+
+
 @app.post("/api/ingest/bulk/background")
 def ingest_bulk_background(
     include_news: bool = True,
@@ -337,10 +431,15 @@ def ingest_bulk_background(
     include_telegram: bool = False,
     include_reddit: bool = False,
     include_tiktok: bool = False,
-    max_total: int = PULL_MAX_TOTAL,
+    max_total: int = 0,
+    per_language: int = -1,
 ):
     """
     Start a live pull in the background and return immediately.
+
+    By default it collects PULL_CLAIMS_PER_LANGUAGE claims in each of Telugu,
+    Hindi, English and Marathi. Pass `max_total` to run a fixed batch of that
+    many posts instead, or `per_language` to change the per-language target.
 
     Poll GET /api/ingest/status for progress. Only one pull runs at a time; a
     second request while one is running returns that run's status instead of
@@ -355,7 +454,10 @@ def ingest_bulk_background(
         include_reddit=include_reddit,
         include_tiktok=include_tiktok,
     )
-    started, snapshot = pull_job.start(lambda job: _run_pull(job, sources, max_total))
+    target = PULL_CLAIMS_PER_LANGUAGE if per_language < 0 else per_language
+    started, snapshot = pull_job.start(
+        lambda job: _run_pull(job, sources, max_total, target)
+    )
     return {"started": started, "already_running": not started, "job": snapshot}
 
 
@@ -368,7 +470,10 @@ def ingest_status():
 # ─── Individual agent endpoints ──────────────────────────────
 @app.post("/api/claims/detect")
 def detect_misinformation(text: str):
-    result = detect_claim(text)
+    try:
+        result = detect_claim(text)
+    except DetectorUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     return {
         "claim": result.claim,
         "confidence": result.confidence,

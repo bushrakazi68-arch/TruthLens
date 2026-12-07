@@ -153,6 +153,9 @@ class TestPullEndpoints(unittest.TestCase):
             mock.patch.object(self.main, "fetch_all_posts", self.fetch),
             mock.patch.object(self.main, "misinformation_graph", self.graph),
             mock.patch.object(self.main, "_database_ready", return_value=True),
+            # These tests cover the job mechanics on a fixed batch; the
+            # per-language mode has its own tests in test_pull_languages.py.
+            mock.patch.object(self.main, "PULL_CLAIMS_PER_LANGUAGE", 0),
         ]
         for p in self.patches:
             p.start()

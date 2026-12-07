@@ -287,7 +287,7 @@ class TestRssFeeds(unittest.TestCase):
         with mock.patch.object(rss, "_download", return_value=xml), mock.patch("builtins.print"):
             posts = rss.fetch_rss_articles(max_per_feed=1)
         hints = {p["source"]: p.get("language_hint") for p in posts}
-        self.assertEqual(hints["Loksatta"], "mr")
+        self.assertEqual(hints["TV9 Marathi"], "mr")
         self.assertEqual(hints["BBC Marathi"], "mr")
         self.assertIsNone(hints["Aaj Tak"])
         self.assertIsNone(hints["Sakshi"])

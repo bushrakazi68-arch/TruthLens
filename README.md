@@ -167,10 +167,23 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
 
 - **Tagging.** Each post is tagged `en` / `hi` / `mr` / `te` by Unicode script (`backend/language.py`).
   Script cannot separate Hindi from Marathi, so the Marathi feeds carry a hint.
-- **Ranking and reserved slots.** The pre-LLM suspicion ranking has Telugu, Hindi and Marathi
-  vocabulary, and each pull reserves slots per language (`PULL_LANGUAGE_QUOTA`). Ranking alone
-  never picked a regional post: English YouTube/NewsAPI items about "conspiracy" outscore every
-  regional headline. NewsAPI does not support Hindi, Marathi or Telugu, so those come from RSS.
+- **Five claims per language.** *Pull live* aims for 5 stored claims in each of Telugu, Hindi,
+  English and Marathi (20 in total). Posts are analysed best-first within each language, taking the
+  languages in turn so all four fill together. The detector drops ordinary news and debunks, so a
+  dropped post does not count and the next one is tried, up to `PULL_MAX_TRIES_PER_LANGUAGE`. A
+  language with too few usable posts ends with fewer claims: nothing is padded. Ranking alone never
+  picked a regional post (English items about "conspiracy" outscore every regional headline), which
+  is why the pull works per language.
+- **Ranking.** The pre-LLM suspicion ranking has Telugu, Hindi and Marathi vocabulary. Posts from
+  fact-checking outlets are tried first within their language: on a live run they produced about half
+  the stored claims from a small share of the candidates. That bonus changes the order only; the
+  suspicion score (an input to the spread predictor) is untouched. NewsAPI does not support Hindi,
+  Marathi or Telugu, so those come from RSS.
+- **Rate limits are not verdicts.** If Groq returns nothing (rate limit or outage) the post is neither
+  counted as dropped nor remembered, so a later pull can retry it; after 3 such posts in a row the pull
+  stops with "AI service rate-limited" instead of using up the candidate pool.
+- **Posts are remembered only when analysed**, so posts not reached in one pull are offered again in
+  the next instead of being used up.
 - **One English claim.** The Claim Detector answers in English whatever the post's language, so a
   Telugu and an English report of the same assertion resolve onto one claim, and retrieval runs
   against the English evidence corpus. The original post is stored and shown beside the claim.
@@ -202,8 +215,10 @@ were set empirically, not assumed.
 | `RAG_MAX_DISTANCE` | `1.2` | Maximum distance at which retrieved evidence is accepted as relevant |
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
-| `PULL_MAX_TOTAL` | `10` | Posts analysed per background pull; lower it (for example `5`) on a small host |
-| `PULL_LANGUAGE_QUOTA` | `te=3,hi=2,mr=1` | Slots reserved per language in each pull, so Telugu/Hindi/Marathi posts are not crowded out by higher-scoring English ones (capped at 60% of the batch; empty turns it off) |
+| `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
+| `PULL_MAX_TRIES_PER_LANGUAGE` | `20` | Most posts analysed for one language, so a language whose posts are nearly all ordinary news cannot run the pull on indefinitely |
+| `PULL_MAX_TOTAL` | `10` | Fixed-batch pulls only (`PULL_CLAIMS_PER_LANGUAGE=0`, or an explicit `max_total`): posts analysed per pull |
+| `PULL_LANGUAGE_QUOTA` | `te=3,hi=2,mr=1` | Fixed-batch pulls only: slots reserved per language so regional posts are not crowded out by higher-scoring English ones (capped at 60% of the batch; empty turns it off) |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model used by agents 1, 2 and 4 |
 | `GROQ_MAX_ATTEMPTS` | `4` | Retries before a model call is abandoned |
 
@@ -219,7 +234,7 @@ On the calibration set, true paraphrases measured 0.13–0.65 apart and genuinel
 | `GET` | `/health` | Liveness check |
 | `POST` | `/api/ingest` | Submit a single post |
 | `POST` | `/api/ingest/bulk` | Fetch from all live sources and run the pipeline (blocks until finished) |
-| `POST` | `/api/ingest/bulk/background` | Start a live pull as a background job and return at once (what the **Pull live** button uses) |
+| `POST` | `/api/ingest/bulk/background` | Start a live pull as a background job and return at once (what the **Pull live** button uses). Optional `per_language` sets the per-language target; `max_total` runs a fixed batch instead |
 | `GET` | `/api/ingest/status` | Progress of the current or latest background pull |
 | `POST` | `/api/workflow/run` | Run the full four-agent workflow on one post |
 | `GET` | `/api/claims` | All stored claims with review status and audit trail |
