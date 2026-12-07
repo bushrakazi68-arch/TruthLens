@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -38,13 +38,14 @@ function MisinformationContainmentApp() {
 
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [pullProgress, setPullProgress] = useState('');
   const [isSimulating, setIsSimulating] = useState(false);
   const [isDispatching, setIsDispatching] = useState(false);
   const [notificationToast, setNotificationToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
 
   // No mock fallback: if the backend is unreachable we say so instead of
   // silently rendering demo incidents that look real.
-  const refreshClaims = () =>
+  const refreshClaims = (keepOnError = false) =>
     fetch('/api/claims')
       .then((res) => {
         if (!res.ok) throw new Error(`API returned ${res.status}`);
@@ -60,6 +61,7 @@ function MisinformationContainmentApp() {
       })
       .catch((err) => {
         console.warn('Backend unreachable:', err);
+        if (keepOnError) return; // mid-pull: do not blank the list on one failed refresh
         setIncidents([]);
         setBackendOnline(false);
       });
@@ -78,6 +80,19 @@ function MisinformationContainmentApp() {
   useEffect(() => {
     refreshClaims();
     refreshEvidence();
+    // If a pull is already running (for example the page was reloaded), follow it.
+    fetch('/api/ingest/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s: PullStatus | null) => {
+        if (s && s.state === 'running') {
+          setIsProcessing(true);
+          followPull(s.run_id).finally(() => {
+            setIsProcessing(false);
+            setPullProgress('');
+          });
+        }
+      })
+      .catch(() => {});
     // Theme class is owned by ThemeProvider (dark is its default), so it
     // must not be forced here or the light toggle can never take effect.
   }, []);
@@ -169,41 +184,131 @@ function MisinformationContainmentApp() {
     }, 900);
   };
 
+  // ── Live pull: a background job on the server ───────────────
+  // Running the whole batch inside one HTTP request is what made the page report
+  // "failed" while the server was still working: on a free-tier host a batch
+  // takes minutes, and the connection gives up first. So the request now only
+  // STARTS the job; this page then follows its progress and shows each claim as
+  // it lands.
+  type PullStatus = {
+    state: 'idle' | 'running' | 'done' | 'error';
+    phase: string;
+    selected: number;
+    processed: number;
+    failed: number;
+    error: string | null;
+    run_id: number;
+  };
+
+  // Reset on every mount: React StrictMode (development) mounts, unmounts and
+  // re-mounts once, which would otherwise leave this stuck at "unmounted".
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
+
+  const pauseMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
   /**
-   * Pull a fresh batch of live posts from the configured sources and run each
-   * one through the full four-agent pipeline, then reload the claim list.
-   *
-   * The backend keeps only the most suspicious `max_total` posts, so this is
-   * bounded work rather than an open-ended crawl.
+   * Follow a background pull until it ends. Refreshes the claim list whenever
+   * progress changes, and tolerates a short outage (a free-tier host can be slow
+   * or restart) before giving up.
    */
+  const followPull = async (runId: number) => {
+    const POLL_MS = 4000;
+    const MAX_MS = 25 * 60 * 1000;
+    const MAX_MISSES = 12; // about 48 s of failed status checks in a row
+    const began = Date.now();
+    let misses = 0;
+    let lastDone = -1;
+
+    while (!unmounted.current && Date.now() - began < MAX_MS) {
+      let s: PullStatus | null = null;
+      try {
+        const r = await fetch('/api/ingest/status');
+        if (r.ok) s = await r.json();
+      } catch {
+        // counted as a miss below
+      }
+
+      if (!s) {
+        misses += 1;
+        if (misses >= MAX_MISSES) {
+          showToast('Lost contact with the server. Reload in a minute - claims already analysed are saved.', 'info');
+          return;
+        }
+        await pauseMs(POLL_MS);
+        continue;
+      }
+      misses = 0;
+
+      // The server restarted mid-pull: its in-memory job state starts over.
+      if (s.state === 'idle' || s.run_id < runId) {
+        await refreshClaims(true);
+        showToast('The pull was interrupted because the server restarted. Claims analysed so far are saved.', 'info');
+        return;
+      }
+
+      const handled = s.processed + s.failed;
+      setPullProgress(s.selected > 0 ? `${handled}/${s.selected}` : s.phase);
+      if (handled !== lastDone) {
+        lastDone = handled;
+        await refreshClaims(true); // new claims appear as they finish
+      }
+
+      if (s.state === 'error') {
+        showToast(`Live pull failed: ${s.error ?? 'unknown error'}`, 'info');
+        return;
+      }
+      if (s.state === 'done') {
+        await refreshClaims(true);
+        await refreshEvidence();
+        setActivePage('live_claims');
+        showToast(
+          s.selected === 0
+            ? 'No new posts were returned by the sources (or all were already seen).'
+            : `Pull complete: ${s.processed} post(s) analysed${s.failed ? `, ${s.failed} failed` : ''}.`,
+          s.selected === 0 ? 'info' : 'success',
+        );
+        return;
+      }
+      await pauseMs(POLL_MS);
+    }
+
+    if (!unmounted.current) {
+      showToast('The pull is still running. Reload later to see the new claims.', 'info');
+    }
+  };
+
   const handlePullLiveSignals = async () => {
+    if (isProcessing) return;
     setIsProcessing(true);
-    showToast('Pulling live signals from NewsAPI, YouTube and RSS...', 'info');
+    setPullProgress('');
+    showToast('Starting a live pull from NewsAPI, YouTube and RSS...', 'info');
     try {
-      const response = await fetch('/api/ingest/bulk', {
+      const response = await fetch('/api/ingest/bulk/background', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ max_total: 10 }),
+        body: JSON.stringify({}), // the server chooses the batch size (PULL_MAX_TOTAL)
       });
-      if (!response.ok) throw new Error(`Ingest returned ${response.status}`);
-      const data = await response.json();
-
-      await refreshClaims();
-      await refreshEvidence();
-
-      const count = data.total_ingested ?? 0;
-      setActivePage('live_claims');
+      if (!response.ok) throw new Error(`Pull start returned ${response.status}`);
+      const started = await response.json();
       showToast(
-        count > 0
-          ? `Ingested ${count} live post(s) through the pipeline.`
-          : 'No new posts were returned by the sources.',
-        count > 0 ? 'success' : 'info',
+        started.already_running
+          ? 'A pull is already running - following its progress.'
+          : 'Pull started. Claims will appear as they are analysed.',
+        'info',
       );
+      await followPull(started.job?.run_id ?? 0);
     } catch (err) {
-      console.warn('Bulk ingest failed:', err);
-      showToast('Live pull failed - the backend or a source was unreachable.', 'info');
+      console.warn('Live pull could not start:', err);
+      showToast('Could not start the live pull - the backend is unreachable.', 'info');
     } finally {
       setIsProcessing(false);
+      setPullProgress('');
     }
   };
 
@@ -397,6 +502,7 @@ function MisinformationContainmentApp() {
         onOpenIngestModal={() => setIsIngestModalOpen(true)}
         onPullLive={handlePullLiveSignals}
         isProcessing={isProcessing}
+        pullStatus={pullProgress}
       />
 
       {/* Main Content Area */}

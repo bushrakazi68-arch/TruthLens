@@ -12,6 +12,8 @@ interface NavbarProps {
   onOpenIngestModal?: () => void;
   onPullLive?: () => void;
   isProcessing?: boolean;
+  /** Progress text shown on the button while a pull runs, e.g. "3/10". */
+  pullStatus?: string;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -21,6 +23,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenIngestModal,
   onPullLive,
   isProcessing,
+  pullStatus,
 }) => {
   const [open, setOpen] = useState(false);
   const { t } = useLanguage();
@@ -91,7 +94,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <Download className="w-3 h-3" />
               )}
-              {isProcessing ? t('nav.pulling') : t('nav.pullLive')}
+              {isProcessing
+                ? pullStatus
+                  ? `${t('nav.pulling')} ${pullStatus}`
+                  : t('nav.pulling')
+                : t('nav.pullLive')}
             </button>
             <button
               onClick={onOpenIngestModal}

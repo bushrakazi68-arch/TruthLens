@@ -182,6 +182,7 @@ were set empirically, not assumed.
 | `RAG_MAX_DISTANCE` | `1.2` | Maximum distance at which retrieved evidence is accepted as relevant |
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
+| `PULL_MAX_TOTAL` | `10` | Posts analysed per background pull; lower it (for example `5`) on a small host |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model used by agents 1, 2 and 4 |
 | `GROQ_MAX_ATTEMPTS` | `4` | Retries before a model call is abandoned |
 
@@ -196,7 +197,9 @@ On the calibration set, true paraphrases measured 0.13–0.65 apart and genuinel
 |---|---|---|
 | `GET` | `/health` | Liveness check |
 | `POST` | `/api/ingest` | Submit a single post |
-| `POST` | `/api/ingest/bulk` | Fetch from all live sources and run the pipeline |
+| `POST` | `/api/ingest/bulk` | Fetch from all live sources and run the pipeline (blocks until finished) |
+| `POST` | `/api/ingest/bulk/background` | Start a live pull as a background job and return at once (what the **Pull live** button uses) |
+| `GET` | `/api/ingest/status` | Progress of the current or latest background pull |
 | `POST` | `/api/workflow/run` | Run the full four-agent workflow on one post |
 | `GET` | `/api/claims` | All stored claims with review status and audit trail |
 | `GET` | `/api/claims/{id}/verify-chain` | Recompute the SHA-256 audit chain |

@@ -28,6 +28,7 @@ from storage.vector_store import add_document, list_documents, count_documents
 from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
+from pull_job import PullJob, PullError
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -287,27 +288,80 @@ def ingest_bulk(
 
 
 # ─── Background bulk ingest (non-blocking) ───────────────────
+pull_job = PullJob()
+
+# Default batch size for a background pull. Lower it on a small host with
+# PULL_MAX_TOTAL=5 (no code change) to shorten the wait and the memory peak.
+PULL_MAX_TOTAL = int(os.getenv("PULL_MAX_TOTAL", "10"))
+
+
+def _database_ready() -> bool:
+    """Fast check that Neo4j accepts connections (the pipeline needs it)."""
+    try:
+        from graph.neo4j_client import driver
+        driver.verify_connectivity()
+        return True
+    except Exception as e:
+        print(f"[pull] database check failed: {type(e).__name__}: {str(e)[:200]}")
+        return False
+
+
+def _run_pull(job: PullJob, sources: dict, max_total: int) -> None:
+    """The work of one pull: check DB, fetch + rank posts, run each through the agents."""
+    job.set(phase="checking the database")
+    if not _database_ready():
+        raise PullError(
+            "The graph database is unreachable. Check that the Neo4j instance is running."
+        )
+
+    job.set(phase="fetching and ranking posts")
+    posts = fetch_all_posts(max_per_source=10, max_total=max_total, **sources)
+
+    job.set(phase="analysing posts", selected=len(posts))
+    for post in posts:
+        try:
+            misinformation_graph.invoke(_graph_input(post))
+            job.bump("processed")
+        except Exception as e:
+            print(f"[pull] pipeline error: {type(e).__name__}: {e}")
+            job.bump("failed")
+
+
 @app.post("/api/ingest/bulk/background")
-def ingest_bulk_background(background_tasks: BackgroundTasks):
+def ingest_bulk_background(
+    include_news: bool = True,
+    include_youtube: bool = True,
+    include_rss: bool = True,
+    include_twitter: bool = False,
+    include_telegram: bool = False,
+    include_reddit: bool = False,
+    include_tiktok: bool = False,
+    max_total: int = PULL_MAX_TOTAL,
+):
     """
-    Run bulk ingestion in the background.
-    Returns immediately, processes in background.
-    Perfect for large batches.
+    Start a live pull in the background and return immediately.
+
+    Poll GET /api/ingest/status for progress. Only one pull runs at a time; a
+    second request while one is running returns that run's status instead of
+    starting another (`started: false`).
     """
-    def run_ingestion():
-        posts = fetch_all_posts(max_per_source=10, max_total=10)
-        for post in posts:
-            try:
-                misinformation_graph.invoke(_graph_input(post))
-            except Exception as e:
-                print(f"Pipeline error: {e}")
+    sources = dict(
+        include_news=include_news,
+        include_youtube=include_youtube,
+        include_rss=include_rss,
+        include_twitter=include_twitter,
+        include_telegram=include_telegram,
+        include_reddit=include_reddit,
+        include_tiktok=include_tiktok,
+    )
+    started, snapshot = pull_job.start(lambda job: _run_pull(job, sources, max_total))
+    return {"started": started, "already_running": not started, "job": snapshot}
 
-    background_tasks.add_task(run_ingestion)
 
-    return {
-        "status": "ingestion started in background",
-        "message": "Posts are being fetched and processed. Check Neo4j for results."
-    }
+@app.get("/api/ingest/status")
+def ingest_status():
+    """Progress of the current or most recent background pull."""
+    return pull_job.snapshot()
 
 
 # ─── Individual agent endpoints ──────────────────────────────

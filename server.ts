@@ -550,6 +550,35 @@ async function startServer() {
     }
   });
 
+  // ── Start a live pull in the background (returns immediately) ─
+  // The blocking route above holds one HTTP request open for the whole batch,
+  // which a free-tier host cannot do reliably; this one only starts the job.
+  app.post('/api/ingest/bulk/background', async (req, res) => {
+    try {
+      const qs = new URLSearchParams(
+        Object.entries(req.body || {}).map(([k, v]) => [k, String(v)]),
+      ).toString();
+      const data = await backendJson(
+        `${BACKEND_URL}/api/ingest/bulk/background${qs ? `?${qs}` : ''}`,
+        { method: 'POST' },
+      );
+      res.json(data);
+    } catch (err) {
+      console.error('POST /api/ingest/bulk/background →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
+  // ── Progress of the current / latest background pull ─────────
+  app.get('/api/ingest/status', async (_req, res) => {
+    try {
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/status`));
+    } catch (err) {
+      console.error('GET /api/ingest/status →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
   // ── Publish an approved counter-narrative ─────────────────
   //    Records the release decision in Neo4j. Nothing is transmitted to any
   //    external or government body - that channel is deliberately not wired.
