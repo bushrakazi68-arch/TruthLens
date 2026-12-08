@@ -17,7 +17,7 @@ export const AgentIcon: React.FC<{
   const Icon = ICONS[kind];
   return (
     <div className={`agent-icon ${className}`}>
-      <Icon className="w-6 h-6 text-cyan-200" strokeWidth={1.6} />
+      <Icon className="w-4 h-4 text-[var(--accent-primary)]" strokeWidth={1.75} />
     </div>
   );
 };

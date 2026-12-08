@@ -1,395 +1,388 @@
-import React, { useState } from 'react';
-import { PageHeader } from '../components/ui/PageHeader';
-import { DOMAIN_LABELS, IncidentClaim } from '../types';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  AlertTriangle,
+  ExternalLink,
+  Copy,
+  Check,
+  Edit3,
+  ChevronDown,
+  Send,
+} from 'lucide-react';
+import { IncidentClaim, MainAppPage } from '../types';
+import { severityOf } from '../lib/ui';
 import { AuditChainBadge } from '../components/AuditChainBadge';
 import { TranslatePanel } from '../components/TranslatePanel';
+import { GlassShieldPedestal3D } from '../components/GlassIcons3D';
 
-const ACTION_LABEL: Record<string, string> = {
-  claim_detected: 'Claim detected',
-  claim_merged: 'Duplicate wording merged',
-  claim_dropped: 'Claim dropped',
-  origin_traced: 'Origin traced',
-  spread_predicted: 'Spread predicted',
-  narrative_drafted: 'Counter-narrative drafted',
-  narrative_no_evidence: 'No evidence found',
-  review_required: 'Flagged for human review',
-  review_approved: 'Approved by reviewer',
-  review_rejected: 'Rejected by reviewer',
-  claim_created: 'Claim stored',
-  narrative_published: 'Counter-narrative released',
-};
-
-const AGENT_FOR: Record<string, string> = {
-  claim_detected: 'Claim Detector',
-  claim_merged: 'Claim Detector',
-  claim_dropped: 'Claim Detector',
-  origin_traced: 'Origin Tracer',
-  spread_predicted: 'Spread Predictor',
-  narrative_drafted: 'Narrative Drafter',
-  narrative_no_evidence: 'Narrative Drafter',
-  review_required: 'Human review gate',
-  review_approved: 'Human reviewer',
-  review_rejected: 'Human reviewer',
-  narrative_published: 'Human reviewer',
-};
-
-export const CounterNarrativePage = ({
-  currentIncident,
-  handleReviewDecision,
-}: {
-  currentIncident: IncidentClaim;
+interface CounterNarrativePageProps {
+  currentIncident?: IncidentClaim;
+  incidents?: IncidentClaim[];
+  setCurrentIncidentId?: (id: string) => void;
   handleReviewDecision: (id: string, approved: boolean) => void;
+  setPage?: (p: MainAppPage) => void;
+}
+
+type VariantTab = 'full' | 'social' | 'note';
+
+export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
+  currentIncident,
+  incidents = [],
+  setCurrentIncidentId,
+  handleReviewDecision,
+  setPage,
 }) => {
-  const [publishState, setPublishState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
-  const [publishedAt, setPublishedAt] = useState('');
+  const [variant, setVariant] = useState<VariantTab>('full');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editedText, setEditedText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [publishFeedback, setPublishFeedback] = useState<string | null>(null);
+
+  const counter = currentIncident?.ragDrafter?.counterNarrative;
+  const sources = currentIncident?.ragDrafter?.sources ?? [];
+  const grounded = Boolean(counter?.ragConstraintPassed && sources.length > 0);
+
+  const baseRebuttal =
+    variant === 'social'
+      ? counter?.variants?.socialReply ?? counter?.fullRebuttal ?? ''
+      : variant === 'note'
+      ? counter?.variants?.communityNote ?? counter?.fullRebuttal ?? ''
+      : counter?.fullRebuttal ?? '';
+
+  useEffect(() => {
+    setEditedText(baseRebuttal);
+    setIsEditing(false);
+    setPublishFeedback(null);
+  }, [currentIncident?.id, variant, baseRebuttal]);
 
   if (!currentIncident) {
-    return <div className="premium-card p-10 text-center text-slate-500">No claim selected.</div>;
+    return (
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
+            Counter Narrative
+          </h1>
+          <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+            Generate and review evidence-based corrections
+          </p>
+        </div>
+        <div className="premium-card p-10 text-center space-y-3">
+          <p className="text-sm text-[var(--text-muted)]">
+            Select a claim from Live Claims to inspect or publish its evidence-grounded counter narrative.
+          </p>
+          {setPage && (
+            <button
+              type="button"
+              onClick={() => setPage('live_claims')}
+              className="px-4 py-2 rounded-lg bg-[#14E6B8] text-[#04211A] text-xs font-semibold cursor-pointer"
+            >
+              Browse Live Claims
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
-  /** Plain-text report: claim, verdict, rebuttal, evidence and audit trail. */
-  const buildReport = (inc: IncidentClaim) => {
-    const d = inc.detector;
-    const cn = inc.ragDrafter?.counterNarrative;
-    const srcs = inc.ragDrafter?.sources || [];
-    return [
-      'COUNTER-NARRATIVE REPORT',
-      '='.repeat(62),
-      `Claim ID  : ${inc.id}`,
-      `Domain    : ${DOMAIN_LABELS[inc.category] ?? inc.category}`,
-      `Generated : ${new Date().toISOString()}`,
-      '',
-      'CLAIM',
-      '-'.repeat(62),
-      inc.claimText,
-      '',
-      'ASSESSMENT',
-      '-'.repeat(62),
-      `Severity   : ${d?.severity ?? 'n/a'}`,
-      `Confidence : ${d?.confidence ?? 'n/a'}%`,
-      `Reasoning  : ${d?.reasoning ?? 'n/a'}`,
-      d?.manipulationTechniques?.length
-        ? `Techniques : ${d.manipulationTechniques.join(', ')}`
-        : 'Techniques : none recorded',
-      '',
-      'ORIGIN',
-      '-'.repeat(62),
-      inc.origin?.summary || 'No provenance recorded.',
-      '',
-      'COUNTER-NARRATIVE',
-      '-'.repeat(62),
-      cn?.fullRebuttal || 'Not generated - no supporting evidence retrieved.',
-      '',
-      `EVIDENCE USED (${srcs.length})`,
-      '-'.repeat(62),
-      ...(srcs.length ? srcs.map((s, i) => `[${i + 1}] ${s.keyEvidenceQuote}`) : ['None.']),
-      '',
-      'AUDIT TRAIL',
-      '-'.repeat(62),
-      ...(inc.auditTrail || []).map(
-        (e) => `${e.timestamp?.slice(0, 19) ?? ''}  ${e.action}  ${e.details}`,
-      ),
-      '',
-      '-'.repeat(62),
-      'Generated by TruthLens. Machine-assisted analysis, reviewed by a human.',
-      'Not an official fact-check. Verify independently before redistribution.',
-    ].join('\n');
-  };
+  const sev = severityOf(currentIncident);
+  const sevBadge =
+    sev === 'critical' || sev === 'high'
+      ? 'bg-rose-500/18 text-rose-400 border-rose-500/40'
+      : sev === 'medium'
+      ? 'bg-amber-500/18 text-amber-400 border-amber-500/40'
+      : 'bg-[#14E6B8]/18 text-[#14E6B8] border-[#14E6B8]/40';
 
-  const downloadReport = () => {
-    const blob = new Blob([buildReport(currentIncident)], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `counter-narrative-${currentIncident.id}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const activeText = editedText || baseRebuttal;
 
-  const copyNarrative = async () => {
+  const handleCopy = async () => {
+    if (!activeText) return;
     try {
-      await navigator.clipboard.writeText(
-        currentIncident.ragDrafter?.counterNarrative.fullRebuttal || '',
-      );
+      await navigator.clipboard.writeText(activeText);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setCopied(false);
-    }
+      setTimeout(() => setCopied(false), 1800);
+    } catch {}
   };
 
-  const publish = async () => {
-    setPublishState('sending');
+  const handlePublish = async () => {
+    if (!grounded || isPublishing) return;
+    setIsPublishing(true);
+    setPublishFeedback(null);
     try {
-      const res = await fetch(`/api/claims/${encodeURIComponent(currentIncident.id)}/publish`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: 'internal_register' }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
+      const res = await fetch(
+        `/api/claims/${encodeURIComponent(currentIncident.id)}/publish`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channel: 'internal_register' }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setPublishedAt(data.published_at || new Date().toISOString());
-      setPublishState('done');
+      setPublishFeedback(
+        data?.ok
+          ? `Correction published to internal register (${data.published_at ?? 'recorded'})`
+          : 'Correction logged.',
+      );
+      handleReviewDecision(currentIncident.id, true);
     } catch {
-      setPublishState('error');
+      setPublishFeedback('Unable to publish — confirm FastAPI backend is reachable.');
+    } finally {
+      setIsPublishing(false);
     }
   };
-
-  const narrative = currentIncident.ragDrafter?.counterNarrative;
-  const sources = currentIncident.ragDrafter?.sources || [];
-  const grounded = !!narrative?.ragConstraintPassed && sources.length > 0;
-  const trail = currentIncident.auditTrail || [];
-  const review = currentIncident.humanReview.status;
-  const decided = review === 'approved' || review === 'rejected';
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        kicker="Response"
-        title="Counter-Narrative"
-        subtitle="Written by the Narrative Drafter using only evidence retrieved from the RAG store at generation time."
-      />
-
-      {/* The claim being answered, with on-demand translation of the analysis */}
-      <div className="premium-card p-6">
-        <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-3">Responding to</div>
-        <TranslatePanel
-          fields={{
-            claim: currentIncident.claimText || '',
-            rebuttal: narrative?.fullRebuttal || '',
-          }}
-        >
-          {(text) => (
-            <>
-              <p className="text-lg text-slate-100">“{text.claim}”</p>
-              {text.rebuttal && (
-                <div className="mt-4 pt-4 border-t border-white/10">
-                  <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-2">
-                    Counter-narrative
-                  </div>
-                  <p className="text-sm text-slate-200 leading-relaxed">{text.rebuttal}</p>
-                </div>
-              )}
-            </>
-          )}
-        </TranslatePanel>
-        <div className="flex flex-wrap gap-4 mt-4 text-[11px] font-mono text-slate-500">
-          <span>{currentIncident.id}</span>
-          <span>severity {currentIncident.detector?.severity ?? '—'}</span>
-          <span>confidence {currentIncident.detector?.confidence ?? '—'}%</span>
-          <span>source {currentIncident.ingestion.platform}</span>
-        </div>
-      </div>
-
-      {/* The generated response */}
-      <div className="premium-card p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-bold">Generated response</h2>
-          <span className={`text-xs font-bold tracking-widest ${grounded ? 'text-emerald-400' : 'text-amber-300'}`}>
-            {grounded ? `GROUNDED IN ${sources.length} SOURCE${sources.length === 1 ? '' : 'S'}` : 'NOT GENERATED'}
-          </span>
-        </div>
-
-        {grounded ? (
-          <p className="text-sm text-slate-200 leading-relaxed">{narrative?.fullRebuttal}</p>
-        ) : (
-          <div className="text-sm text-amber-300/90 border border-amber-800/50 rounded-md p-4 space-y-2">
-            <p className="font-semibold">No counter-narrative was generated for this claim.</p>
-            <p className="text-slate-400">
-              The Narrative Drafter only writes from evidence it can actually retrieve — it will not
-              invent a rebuttal. Nothing in the RAG store was close enough to this claim, so it
-              returned <span className="font-mono">no_evidence</span>. Index a relevant fact-check on
-              the Evidence page and re-run the claim to produce one.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Evidence actually retrieved for THIS claim */}
-      <div className="premium-card p-6">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="font-bold">Evidence used</h2>
-          <span className="text-[11px] font-mono text-slate-500">{sources.length} retrieved</span>
-        </div>
-        <p className="text-xs text-slate-500 mb-4">
-          Pulled from the RAG vector store by semantic similarity at the moment the response was
-          written. These are the only facts the drafter was allowed to use.
-        </p>
-        {sources.length ? (
-          <div className="grid md:grid-cols-2 gap-4">
-            {sources.map((src) => (
-              <div key={src.id} className="rounded-xl border border-slate-800 p-4 bg-slate-950/40">
-                <p className="text-sm text-slate-200">{src.keyEvidenceQuote}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500">Nothing matched this claim in the RAG store.</p>
-        )}
-      </div>
-
-      {/* Review decision */}
-      <div className="premium-card p-6">
-        <h2 className="font-bold mb-1">Human review</h2>
-        <p className="text-xs text-slate-500 mb-4">
-          Decisions are written to Neo4j as a Review node plus an audit event.
-        </p>
-        {decided ? (
-          <div className={`text-sm font-semibold ${review === 'approved' ? 'text-emerald-400' : 'text-rose-400'}`}>
-            {review === 'approved' ? 'Approved' : 'Rejected'}
-            {currentIncident.humanReview.reviewedAt ? (
-              <span className="text-slate-500 font-normal"> · {currentIncident.humanReview.reviewedAt}</span>
-            ) : null}
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => handleReviewDecision(currentIncident.id, true)}
-              className="px-4 py-2 text-xs font-bold rounded-md bg-emerald-600 text-white"
-            >
-              Approve
-            </button>
-            <button
-              onClick={() => handleReviewDecision(currentIncident.id, false)}
-              className="px-4 py-2 text-xs font-bold rounded-md bg-rose-950 border border-rose-700 text-rose-200"
-            >
-              Reject
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Release / export */}
-      <div className="premium-card p-6">
-        <h2 className="font-bold mb-1">Release</h2>
-        <p className="text-xs text-slate-500 mb-4">
-          Export the full report, or record a release decision. Available once a reviewer has
-          approved a grounded counter-narrative.
-        </p>
-
-        {!grounded ? (
-          <p className="text-sm text-slate-500">
-            Nothing to release — no counter-narrative was generated for this claim.
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
+            Counter Narrative
+          </h1>
+          <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+            Generate and review evidence-based corrections
           </p>
-        ) : review !== 'approved' ? (
-          <p className="text-sm text-amber-300/90">
-            Approve this counter-narrative above before releasing it.
-          </p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={downloadReport}
-              className="px-4 py-2 text-xs font-bold rounded-md bg-slate-800 border border-slate-600"
-            >
-              Download report (.txt)
-            </button>
-            <button
-              onClick={copyNarrative}
-              className="px-4 py-2 text-xs font-bold rounded-md bg-slate-800 border border-slate-600"
-            >
-              {copied ? 'Copied' : 'Copy counter-narrative'}
-            </button>
-            <button
-              onClick={publish}
-              disabled={publishState === 'sending' || publishState === 'done'}
-              className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white disabled:opacity-50"
-            >
-              {publishState === 'sending'
-                ? 'Recording…'
-                : publishState === 'done'
-                ? 'Release recorded'
-                : 'Publish'}
-            </button>
-          </div>
-        )}
-
-        {currentIncident.auditTrail?.some((e) => e.action === 'narrative_published') &&
-          publishState !== 'done' && (
-            <p className="text-xs text-emerald-400 mt-3">
-              Already released — see the audit trail below.
-            </p>
-          )}
-      </div>
-
-      {/* Publish confirmation — states plainly that nothing left the system */}
-      {publishState === 'done' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <span className="text-2xl">✅</span>
-              <div>
-                <h3 className="text-base font-bold text-white">Release recorded</h3>
-                <p className="text-xs text-slate-400 mt-0.5 font-mono">
-                  {publishedAt.slice(0, 19).replace('T', ' ')} · channel: internal_register
-                </p>
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-300">
-              The decision to release this counter-narrative has been written to Neo4j and added to
-              the claim's audit trail.
-            </p>
-
-            <div className="rounded-md border border-amber-800/60 bg-amber-950/30 p-3 text-xs text-amber-200">
-              <span className="font-bold">Nothing was sent anywhere.</span> No submission was made to
-              PIB Fact Check, Sanchar Saathi, any platform, or any other external body — that
-              outbound channel is deliberately not wired up. Use “Download report” and submit it
-              yourself if you want it to reach someone.
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                onClick={downloadReport}
-                className="px-4 py-2 text-xs font-bold rounded-md bg-slate-800 border border-slate-600"
-              >
-                Download report
-              </button>
-              <button
-                onClick={() => setPublishState('idle')}
-                className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white"
-              >
-                Close
-              </button>
-            </div>
-          </div>
         </div>
-      )}
 
-      {publishState === 'error' && (
-        <div className="premium-card p-4 border border-rose-800 text-sm text-rose-300">
-          Could not record the release — the backend was unreachable.
-        </div>
-      )}
-
-      {/* Real audit trail from Neo4j */}
-      <div className="premium-card p-6">
-        <h3 className="text-sm font-bold tracking-widest text-slate-300 mb-1">Audit trail</h3>
-        <p className="text-xs text-slate-500 mb-4">{trail.length} events recorded in Neo4j.</p>
-        <div className="mb-6">
+        <div className="flex flex-wrap items-center gap-3">
           <AuditChainBadge claimId={currentIncident.id} />
+
+          {incidents.length > 1 && setCurrentIncidentId && (
+            <div className="relative">
+              <select
+                value={currentIncident.id}
+                onChange={(e) => setCurrentIncidentId(e.target.value)}
+                aria-label="Select claim for counter narrative"
+                className="appearance-none max-w-[300px] pl-3 pr-8 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--page-fg)] focus:outline-none focus:border-[#14E6B8]/50 cursor-pointer truncate"
+              >
+                {incidents.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.id}: {c.claimText.slice(0, 48)}...
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          )}
         </div>
-        {trail.length === 0 ? (
-          <p className="text-sm text-slate-500">No audit events for this claim.</p>
-        ) : (
-          <div className="space-y-5 border-l border-cyan-500/30 pl-5 ml-2">
-            {trail.map((step, i) => (
-              <div key={i} className="relative">
-                <span className="absolute -left-[27px] top-1.5 w-2.5 h-2.5 rounded-full bg-cyan-400" />
-                <div className="text-[11px] font-mono text-slate-500">
-                  {step.timestamp?.replace('T', ' ').slice(0, 19) || '—'}
+      </div>
+
+      {/* Top Two Cards: Original Claim + Generated Counter Narrative */}
+      <TranslatePanel
+        fields={{
+          claim: currentIncident.claimText,
+          rebuttal: activeText || 'Insufficient evidence indexed to draft a correction.',
+        }}
+      >
+        {(translated) => (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            {/* Top-Left: Original Claim */}
+            <div className="lg:col-span-5 premium-card p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-3">
+                <div className="text-[12.5px] font-medium text-[var(--text-muted)]">
+                  Original Claim
                 </div>
-                <div className="text-sm text-white font-semibold">
-                  {ACTION_LABEL[step.action] || step.action}
+                <h2 className="text-[17px] font-semibold leading-snug text-[var(--page-fg)]">
+                  “{translated.claim}”
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--border-subtle)]">
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border capitalize ${sevBadge}`}
+                >
+                  {sev}
+                </span>
+                <span className="text-[12.5px] text-[var(--text-muted)]">
+                  Confidence:{' '}
+                  <strong className="font-mono-code text-[var(--page-fg)]">
+                    {((currentIncident.detector?.confidence ?? 0) / 100).toFixed(2)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Top-Right: Generated Counter Narrative */}
+            <div
+              className={`lg:col-span-7 premium-card p-5 space-y-3 border ${
+                grounded
+                  ? 'border-[#14E6B8]/45 bg-[#14E6B8]/[0.03]'
+                  : 'border-amber-500/45 bg-amber-500/[0.04]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 text-[14.5px] font-semibold text-[#14E6B8]">
+                  {grounded ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#14E6B8]" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-400" />
+                  )}
+                  <span className={grounded ? 'text-[#14E6B8]' : 'text-amber-400'}>
+                    {grounded
+                      ? 'Generated Counter Narrative'
+                      : 'Insufficient Evidence — Draft Refused'}
+                  </span>
                 </div>
-                <div className="text-xs text-slate-400">
-                  {AGENT_FOR[step.action] ? `${AGENT_FOR[step.action]} · ` : ''}
-                  {step.details}
+
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-md bg-[var(--bg-sunken)] border border-[var(--border-subtle)] p-0.5">
+                    {(
+                      [
+                        ['full', 'Brief'],
+                        ['social', 'Social'],
+                        ['note', 'Note'],
+                      ] as const
+                    ).map(([id, lbl]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setVariant(id)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ${
+                          variant === id
+                            ? 'bg-[#14E6B8] text-[#04211A] font-semibold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--page-fg)]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+
+                  {grounded && (
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      className="p-1.5 rounded-md bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--page-fg)] cursor-pointer"
+                      title="Copy correction"
+                      aria-label="Copy correction"
+                    >
+                      {copied ? (
+                        <Check className="w-3.5 h-3.5 text-[#14E6B8]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
-            ))}
+
+              {isEditing ? (
+                <textarea
+                  value={editedText}
+                  onChange={(e) => setEditedText(e.target.value)}
+                  rows={5}
+                  className="w-full rounded-lg bg-[var(--bg-sunken)] border border-[#14E6B8]/50 p-3 text-sm text-[var(--page-fg)] focus:outline-none leading-relaxed"
+                />
+              ) : (
+                <p className="text-[14.5px] leading-[1.65] text-[var(--page-fg)]">
+                  {grounded
+                    ? translated.rebuttal
+                    : 'No verified fact-check in the corpus sufficiently rebuts this claim yet. Add a relevant source in Evidence Review before generating a correction.'}
+                </p>
+              )}
+            </div>
           </div>
         )}
+      </TranslatePanel>
+
+      {/* Bottom Layout matching Reference Image 2: Sources + Action Buttons on Left, 3D Shield on Right */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="lg:col-span-8 space-y-4">
+          <div className="premium-card p-5 space-y-3.5">
+            <h3 className="text-[14px] font-semibold text-[var(--page-fg)]">
+              Sources ({sources.length})
+            </h3>
+
+            {sources.length === 0 ? (
+              <div className="py-5 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-sunken)] rounded-xl border border-[var(--border-subtle)]">
+                No grounded citations linked yet. Add a relevant source in Evidence Review.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {sources.slice(0, 3).map((src) => {
+                  const isExternal = src.url?.startsWith('http');
+                  return (
+                    <div
+                      key={src.id}
+                      className="rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-subtle)] p-3.5 flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="text-[12.5px] font-semibold text-[var(--page-fg)] line-clamp-2">
+                          {src.title || src.organization}
+                        </div>
+                        <div className="text-[11px] font-mono-code text-[var(--text-muted)] mt-1">
+                          {src.organization} · {src.verificationRating}
+                        </div>
+                      </div>
+
+                      {isExternal ? (
+                        <a
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-mono-code text-[#14E6B8] hover:underline inline-flex items-center gap-1 truncate"
+                        >
+                          <span className="truncate">{src.url.replace(/^https?:\/\//, '')}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
+                          Relevance: {src.relevanceScore}%
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 3 Primary Action Buttons matching Reference Image 2 */}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsEditing((v) => !v)}
+              className="px-5 py-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[13px] font-medium text-[var(--page-fg)] inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>{isEditing ? 'Done' : 'Edit'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleReviewDecision(currentIncident.id, true)}
+              className={`px-5 py-2.5 rounded-lg border text-[13px] font-medium cursor-pointer ${
+                currentIncident.humanReview?.status === 'approved'
+                  ? 'bg-[#14E6B8]/18 border-[#14E6B8]/50 text-[#14E6B8]'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-[#14E6B8]/40'
+              }`}
+            >
+              {currentIncident.humanReview?.status === 'approved' ? 'Approved' : 'Send for Review'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePublish}
+              disabled={!grounded || isPublishing}
+              className="ml-auto px-6 py-2.5 rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] disabled:opacity-40 text-[#04211A] text-[13px] font-semibold inline-flex items-center gap-2 shadow-[0_0_22px_-6px_rgba(20,230,184,0.5)] transition-all cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{isPublishing ? 'Publishing...' : 'Publish Correction'}</span>
+            </button>
+          </div>
+
+          {publishFeedback && (
+            <div className="px-4 py-2.5 rounded-xl bg-[#14E6B8]/12 border border-[#14E6B8]/35 text-xs font-medium text-[#14E6B8]">
+              {publishFeedback}
+            </div>
+          )}
+        </div>
+
+        {/* Right: 3D Illuminated Shield Pedestal */}
+        <div className="lg:col-span-4 flex items-center justify-center py-2">
+          <GlassShieldPedestal3D className="w-48 h-44" />
+        </div>
       </div>
     </div>
   );

@@ -14,10 +14,10 @@ export const NetworkGraphVisualizer: React.FC<NetworkGraphVisualizerProps> = ({ 
   const isLight = theme === 'light';
   // SVG paint is set via attributes, which CSS utility overrides cannot
   // reach, so the grid/label/ring colours are chosen here per theme.
-  const gridStroke = isLight ? '#94A3B8' : '#38bdf8';
-  const gridOpacity = isLight ? 0.35 : 0.12;
-  const labelFill = isLight ? '#0F1B2D' : '#e2e8f0';
-  const ringStroke = isLight ? '#0E8F74' : '#38bdf8';
+  const gridStroke = isLight ? '#CBD5E1' : '#27272A';
+  const gridOpacity = isLight ? 0.6 : 0.7;
+  const labelFill = isLight ? '#09090B' : '#E4E4E7';
+  const ringStroke = isLight ? '#059669' : '#10B981';
 
   const [simulationMode, setSimulationMode] = useState<'uncontained' | 'contained'>('contained');
   const [selectedNode, setSelectedNode] = useState<NetworkNode | null>(
@@ -73,13 +73,13 @@ export const NetworkGraphVisualizer: React.FC<NetworkGraphVisualizerProps> = ({ 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors">
         <div>
           <div className="flex items-center space-x-2">
-            <span className="p-1.5 rounded-lg bg-purple-50 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-400">
-              <GitBranch className="w-4 h-4" />
+            <span className="w-8 h-8 rounded-lg bg-[#14E6B8]/12 border border-[#14E6B8]/35 flex items-center justify-center shrink-0">
+              <GitBranch className="w-4 h-4 text-[var(--accent-primary)]" />
             </span>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Spread Topology</h2>
+            <h2 className="text-base font-semibold text-[var(--page-fg)]">Spread Topology</h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
             {realOutlets === 0
@@ -118,13 +118,13 @@ export const NetworkGraphVisualizer: React.FC<NetworkGraphVisualizerProps> = ({ 
 
       {/* Canvas + inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-slate-950 border border-slate-800 rounded-xl p-4 shadow-xl relative overflow-hidden flex flex-col min-h-[460px]">
+        <div className="lg:col-span-2 bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg p-4 relative overflow-hidden flex flex-col min-h-[460px]">
           <div className="flex items-center justify-between z-10 mb-2 text-xs font-mono">
             <div className="flex items-center space-x-2">
-              <span className="text-slate-400">TOPOLOGY:</span>
-              <span className="text-purple-400 font-bold">{nodes.length} nodes</span>
-              <span className="text-slate-600">|</span>
-              <span className="text-cyan-400 font-bold">{edges.length} edges</span>
+              <span className="text-[var(--text-muted)]">TOPOLOGY:</span>
+              <span className="text-[var(--page-fg)] font-semibold">{nodes.length} nodes</span>
+              <span className="text-[var(--border-strong)]">|</span>
+              <span className="text-[var(--accent-primary)] font-semibold">{edges.length} edges</span>
             </div>
             <div className="flex items-center space-x-2">
               <span className="text-slate-400">

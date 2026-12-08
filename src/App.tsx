@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Navbar } from './components/Navbar';
+import { SidebarNav, TopSearchHeader } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LiveClaimsPage } from './pages/LiveClaimsPage';
@@ -9,20 +9,19 @@ import { SpreadIntelligencePage } from './pages/SpreadIntelligencePage';
 import { EvidenceReviewPage } from './pages/EvidenceReviewPage';
 import { CounterNarrativePage } from './pages/CounterNarrativePage';
 import { IngestModal } from './components/IngestModal';
-import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { useLanguage } from './context/LanguageContext';
 import { 
   IncidentClaim, 
   PipelineStage, 
   Platform, 
   SystemMetrics,
-  MainAppPage,
-  DOMAIN_LABELS
+  MainAppPage
 } from './types';
 import { CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 function MisinformationContainmentApp() {
-  const { uiTransition } = useTheme();
+  const { t } = useLanguage();
 
   const [activePage, setActivePage] = useState<MainAppPage>('home');
 
@@ -355,149 +354,163 @@ function MisinformationContainmentApp() {
     }
   };
 
-  // Helper for dynamic animated page transitions
-  const getPageTransitionVariants = (mode: string) => {
-    return {
-      initial: { opacity: 0, filter: 'brightness(1.5) blur(4px) saturate(0)' },
-      animate: { opacity: 1, filter: 'brightness(1) blur(0px) saturate(1)' },
-      exit: { opacity: 0, filter: 'brightness(0.5) blur(2px) saturate(1)' },
-      transition: { duration: 0.4, ease: 'easeOut' },
-    };
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Subtle opacity crossfade between views
+  const pageTransition = {
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    transition: { duration: 0.12, ease: 'easeOut' as const },
   };
 
   if (activePage === 'home') {
     return (
-      <div className="min-h-screen bg-[#0A0F1E] text-white">
-        <HomePage setPage={setActivePage} />
+      <div className="min-h-screen bg-[var(--page-bg)] text-[var(--page-fg)]">
+        <HomePage
+          setPage={setActivePage}
+          onOpenIngestModal={() => setIsIngestModalOpen(true)}
+          backendOnline={backendOnline}
+          claimsCount={incidents.length}
+          evidenceCount={evidenceStore.count}
+        />
+        <IngestModal
+          isOpen={isIngestModalOpen}
+          onClose={() => setIsIngestModalOpen(false)}
+          onSubmitClaim={handleSubmitClaim}
+          isProcessing={isProcessing}
+        />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col text-white transition-colors duration-200">
+    <div className="min-h-screen flex operator-shell bg-[var(--page-bg)] text-[var(--page-fg)] transition-colors duration-200">
       {/* Toast Notification Banner */}
       {notificationToast && (
-        <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <div className={`p-4 rounded-xl border shadow-2xl flex items-center space-x-3 text-sm font-medium tracking-wide ${
+        <div className="fixed bottom-5 right-5 z-50">
+          <div className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
             notificationToast.type === 'success'
-              ? 'bg-cyan-950/90 border-cyan-500/50 text-cyan-200 shadow-[0_0_20px_rgba(212,165,76,0.28)]'
-              : 'bg-indigo-950/90 border-indigo-500/50 text-indigo-200 shadow-[0_0_20px_rgba(99,102,241,0.3)]'
+              ? 'border-emerald-500/50'
+              : 'border-[var(--border-strong)]'
           }`}>
-            <CheckCircle2 className={`w-5 h-5 shrink-0 ${notificationToast.type === 'success' ? 'text-cyan-400' : 'text-indigo-400'}`} />
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${notificationToast.type === 'success' ? 'text-emerald-500' : 'text-[var(--text-muted)]'}`} />
             <span className="font-mono">{notificationToast.message}</span>
           </div>
         </div>
       )}
 
-      {/* Top Navbar with Primary Navigation */}
-      <Navbar
+      {/* Left Sidebar Navigation matching Reference Image 2 */}
+      <SidebarNav
         activePage={activePage}
-        setActivePage={setActivePage}
-        metrics={metrics}
-        onOpenIngestModal={() => setIsIngestModalOpen(true)}
-        onPullLive={handlePullLiveSignals}
-        isProcessing={isProcessing}
+        setPage={setActivePage}
+        backendOnline={Boolean(backendOnline)}
+        claimsCount={incidents.length}
+        evidenceCount={evidenceStore.count}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
-        {backendOnline === false && (
-          <div className="mb-6 rounded-md border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-            <span className="font-bold">Backend unreachable.</span> Nothing below is live data.
-            Start the API with{' '}
-            <code className="font-mono text-xs">cd backend &amp;&amp; python -m uvicorn main:app --reload</code>{' '}
-            and reload this page.
-          </div>
-        )}
-        {/* Context banner: which claim the detail pages are showing.
-            Only rendered on single-claim pages, so list/corpus pages are not
-            confused by a claim selector that does not apply to them. */}
-        {['investigation', 'spread_intelligence', 'counter_narrative'].includes(activePage) &&
-          currentIncident && (
-            <div className="mb-6 premium-card px-4 py-3 bg-slate-900/50 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <span className="text-[10px] text-cyan-500 tracking-widest font-bold uppercase shrink-0">
-                Viewing claim
-              </span>
-              <span className="text-sm text-slate-100 flex-1 min-w-[240px] truncate">
-                “{currentIncident.claimText}”
-              </span>
-              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                {DOMAIN_LABELS[currentIncident.category] ?? currentIncident.category}
-              </span>
-              <span className="text-[10px] font-mono text-slate-500">{currentIncident.id}</span>
-              <button
-                onClick={() => setActivePage('live_claims')}
-                className="text-[11px] text-cyan-400 hover:text-cyan-300 underline underline-offset-2 shrink-0"
-              >
-                change claim
-              </button>
+      {/* Right Operator Workspace Pane */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        <TopSearchHeader
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          pendingReviewCount={
+            incidents.filter((c) => !c.humanReview || c.humanReview.status === 'pending').length
+          }
+          isSyncing={isProcessing}
+          onPullLive={handlePullLiveSignals}
+          onOpenPage={setActivePage}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onOpenIngestModal={() => setIsIngestModalOpen(true)}
+        />
+
+        {/* Main Content Area */}
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-7 py-6 relative">
+          {backendOnline === false && (
+            <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-xs sm:text-sm text-rose-200">
+              <span className="font-semibold">{t('common.backendOffline')}</span>{' '}
+              Start the API with{' '}
+              <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-rose-950/70">
+                cd backend &amp;&amp; python -m uvicorn main:app --reload
+              </code>{' '}
+              and reload this page.
             </div>
           )}
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activePage}
-            {...getPageTransitionVariants('cyber')}
-            className="w-full"
-          >
-            {activePage === 'dashboard' && (
-              <DashboardPage
-                incidents={incidents}
-                currentIncident={currentIncident}
-                metrics={metrics}
-                setCurrentIncidentId={setCurrentIncidentId}
-                setPage={setActivePage}
-              />
-            )}
-            
-            {activePage === 'live_claims' && (
-              <LiveClaimsPage
-                incidents={incidents}
-                currentIncident={currentIncident}
-                setCurrentIncidentId={setCurrentIncidentId}
-                setPage={setActivePage}
-              />
-            )}
-            
-            {activePage === 'investigation' && (
-              <InvestigationPage
-                currentIncident={currentIncident}
-                setPage={setActivePage}
-              />
-            )}
-            
-            {activePage === 'spread_intelligence' && (
-               <SpreadIntelligencePage 
-                 currentIncident={currentIncident} 
-               />
-            )}
-            
-            {activePage === 'evidence_review' && (
-               <EvidenceReviewPage
-                 evidenceStore={evidenceStore}
-                 handleAddEvidence={handleAddEvidence}
-                 incidents={incidents}
-                 setCurrentIncidentId={setCurrentIncidentId}
-                 setPage={setActivePage}
-                 handleReviewDecision={handleReviewDecision}
-               />
-            )}
-            
-            {activePage === 'counter_narrative' && (
-               <CounterNarrativePage
-                 currentIncident={currentIncident}
-                 handleReviewDecision={handleReviewDecision}
-               />
-            )}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activePage}
+              {...pageTransition}
+              className="w-full"
+            >
+              {activePage === 'dashboard' && (
+                <DashboardPage
+                  incidents={incidents}
+                  currentIncident={currentIncident}
+                  metrics={metrics}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  setPage={setActivePage}
+                  searchQuery={searchQuery}
+                />
+              )}
 
-          </motion.div>
-        </AnimatePresence>
-      </main>
+              {activePage === 'live_claims' && (
+                <LiveClaimsPage
+                  incidents={incidents}
+                  currentIncident={currentIncident}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  setPage={setActivePage}
+                  searchQuery={searchQuery}
+                />
+              )}
 
-      {/* Footer */}
-      <footer className="border-t border-slate-800/60 bg-slate-900/40 backdrop-blur-md py-4 px-4 text-[10px] font-mono text-cyan-700/80 text-center tracking-widest relative z-10 uppercase">
-        <span>TruthLens — An Agentic AI Ecosystem Against Misinformation • Detect. Trace. Predict. Verify. Respond. • 90s SLA</span>
-      </footer>
+              {activePage === 'investigation' && (
+                <InvestigationPage
+                  currentIncident={currentIncident}
+                  incidents={incidents}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  setPage={setActivePage}
+                />
+              )}
+
+              {activePage === 'spread_intelligence' && (
+                <SpreadIntelligencePage
+                  currentIncident={currentIncident}
+                  incidents={incidents}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  setPage={setActivePage}
+                />
+              )}
+
+              {activePage === 'evidence_review' && (
+                <EvidenceReviewPage
+                  evidenceStore={evidenceStore}
+                  handleAddEvidence={handleAddEvidence}
+                  incidents={incidents}
+                  currentIncident={currentIncident}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  setPage={setActivePage}
+                  handleReviewDecision={handleReviewDecision}
+                  searchQuery={searchQuery}
+                />
+              )}
+
+              {activePage === 'counter_narrative' && (
+                <CounterNarrativePage
+                  currentIncident={currentIncident}
+                  incidents={incidents}
+                  setCurrentIncidentId={setCurrentIncidentId}
+                  handleReviewDecision={handleReviewDecision}
+                  setPage={setActivePage}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
 
       {/* Ingest Custom Claim Modal */}
       <IngestModal
@@ -511,9 +524,5 @@ function MisinformationContainmentApp() {
 }
 
 export default function App() {
-  return (
-    <ThemeProvider>
-      <MisinformationContainmentApp />
-    </ThemeProvider>
-  );
+  return <MisinformationContainmentApp />;
 }

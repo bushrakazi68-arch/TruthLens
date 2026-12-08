@@ -11,6 +11,8 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+const THEME_STORAGE_KEY = 'truthlens_v3_theme';
+
 const defaultThemeContext: ThemeContextType = {
   theme: 'dark',
   toggleTheme: () => {},
@@ -27,17 +29,20 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [theme, setThemeState] = useState<AppTheme>(() => {
     try {
-      const saved = localStorage.getItem('containment_theme');
+      // Remove legacy storage key so browsers from earlier UI iterations do not
+      // force light mode over the new midnight-teal TruthLens design.
+      localStorage.removeItem('containment_theme');
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
       if (saved === 'light' || saved === 'dark') return saved;
     } catch {
       // ignore storage errors
     }
-    return 'dark'; // default security ops dark mode
+    return 'dark';
   });
 
   const [uiTransition, setUITransitionState] = useState<UITransitionMode>(() => {
     try {
-      const saved = localStorage.getItem('containment_ui_transition');
+      const saved = localStorage.getItem('truthlens_ui_transition');
       if (saved === 'kinetic' || saved === 'smooth' || saved === 'cyber' || saved === 'discrete') {
         return saved;
       }
@@ -57,7 +62,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         root.classList.add('light');
         root.classList.remove('dark');
       }
-      localStorage.setItem('containment_theme', theme);
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // ignore storage errors
     }
@@ -65,7 +70,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     try {
-      localStorage.setItem('containment_ui_transition', uiTransition);
+      localStorage.setItem('truthlens_ui_transition', uiTransition);
     } catch {
       // ignore storage errors
     }

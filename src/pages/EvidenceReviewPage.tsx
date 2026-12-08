@@ -1,14 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { PageHeader } from '../components/ui/PageHeader';
-import { useLanguage } from '../context/LanguageContext';
+import {
+  FileCheck2,
+  PlusCircle,
+  Check,
+  X,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import {
   ClaimDomain,
   DOMAIN_LABELS,
-  DOMAIN_ORDER,
   IncidentClaim,
   MainAppPage,
 } from '../types';
-import { formatReach, severityOf, severityTone } from '../lib/ui';
+import { severityOf } from '../lib/ui';
+import { GlassMagnifier3D } from '../components/GlassIcons3D';
 
 export interface EvidenceDoc {
   id: string;
@@ -23,366 +30,337 @@ export interface EvidenceStore {
   documents: EvidenceDoc[];
 }
 
-export const EvidenceReviewPage = ({
-  evidenceStore,
-  handleAddEvidence,
-  incidents,
-  setCurrentIncidentId,
-  setPage,
-  handleReviewDecision,
-}: {
+interface EvidenceReviewPageProps {
   evidenceStore: EvidenceStore;
   handleAddEvidence: (text: string) => void;
   incidents: IncidentClaim[];
+  currentIncident?: IncidentClaim;
   setCurrentIncidentId: (id: string) => void;
   setPage: (p: MainAppPage) => void;
   handleReviewDecision: (id: string, approved: boolean) => void;
+  searchQuery?: string;
+}
+
+export const EvidenceReviewPage: React.FC<EvidenceReviewPageProps> = ({
+  evidenceStore,
+  handleAddEvidence,
+  incidents,
+  currentIncident,
+  setCurrentIncidentId,
+  setPage,
+  handleReviewDecision,
+  searchQuery = '',
 }) => {
-  const { t, td } = useLanguage();
-  const [search, setSearch] = useState('');
-  // Nothing is listed until a subject is chosen: the corpus runs to well over
-  // a hundred documents and dumping them all at once is unreadable.
-  const [domain, setDomain] = useState<ClaimDomain | 'all' | null>(null);
-  const [onlyUsed, setOnlyUsed] = useState(false);
+  const [viewMode, setViewMode] = useState<'all' | 'matched'>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [showIndexDrawer, setShowIndexDrawer] = useState(false);
   const [draft, setDraft] = useState('');
 
-  const openClaim = (id: string) => {
-    setCurrentIncidentId(id);
-    setPage('counter_narrative');
-  };
+  const activeClaim = currentIncident ?? incidents[0];
 
-  /** Document count per subject across the whole corpus, for the chooser. */
-  const domainCounts = useMemo(() => {
-    const m = new Map<ClaimDomain, number>();
-    for (const d of evidenceStore.documents) {
-      const k = (d.domain || 'other') as ClaimDomain;
-      m.set(k, (m.get(k) || 0) + 1);
-    }
-    return m;
-  }, [evidenceStore.documents]);
-
-  /** Filter + group evidence by subject domain, most-used first. */
-  const grouped = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const filtered = evidenceStore.documents.filter((d) => {
-      if (q && !d.text.toLowerCase().includes(q)) return false;
-      if (domain !== 'all' && (d.domain || 'other') !== domain) return false;
-      if (onlyUsed && !(d.used_by && d.used_by.length)) return false;
+  const docs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (evidenceStore.documents ?? []).filter((doc) => {
+      if (viewMode === 'matched' && activeClaim) {
+        const linked = (doc.used_by ?? []).some((u) => u.id === activeClaim.id);
+        const ragMatched = (activeClaim.ragDrafter?.sources ?? []).some(
+          (s) =>
+            doc.text.toLowerCase().includes((s.keyEvidenceQuote || '').slice(0, 28).toLowerCase()) ||
+            doc.publisher?.toLowerCase() === s.organization.toLowerCase(),
+        );
+        if (!linked && !ragMatched) return false;
+      }
+      if (q) {
+        const hit =
+          doc.text.toLowerCase().includes(q) ||
+          (doc.publisher ?? '').toLowerCase().includes(q) ||
+          (doc.domain ?? '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
       return true;
     });
+  }, [evidenceStore.documents, viewMode, activeClaim, searchQuery]);
 
-    const byDomain = new Map<ClaimDomain, EvidenceDoc[]>();
-    for (const d of filtered) {
-      const k = (d.domain || 'other') as ClaimDomain;
-      if (!byDomain.has(k)) byDomain.set(k, []);
-      byDomain.get(k)!.push(d);
-    }
-    for (const list of byDomain.values()) {
-      list.sort((a, b) => (b.used_by?.length ?? 0) - (a.used_by?.length ?? 0));
-    }
-    return DOMAIN_ORDER.filter((d) => byDomain.has(d)).map((d) => ({
-      domain: d,
-      docs: byDomain.get(d)!,
-    }));
-  }, [evidenceStore.documents, search, domain, onlyUsed]);
+  const submitNewFactCheck = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draft.trim();
+    if (!cleaned) return;
+    handleAddEvidence(cleaned);
+    setDraft('');
+    setShowIndexDrawer(false);
+  };
 
-  const shown = grouped.reduce((n, g) => n + g.docs.length, 0);
-  const linked = evidenceStore.documents.filter((d) => d.used_by?.length).length;
-
-  /** Claims awaiting a human decision, grouped by the same domains. */
-  const queueByDomain = useMemo(() => {
-    // Everything the pipeline has analysed and no human has ruled on yet.
-    // Previously this only listed claims escalated to `hitl_gate`, so the
-    // queue sat empty while analysed claims had nowhere to be reviewed.
-    const queue = incidents
-      .filter((i) => i.humanReview.status === 'pending')
-      .sort((a, b) => (b.detector?.confidence ?? 0) - (a.detector?.confidence ?? 0));
-    const m = new Map<ClaimDomain, IncidentClaim[]>();
-    for (const inc of queue) {
-      const k = (inc.category || 'other') as ClaimDomain;
-      if (!m.has(k)) m.set(k, []);
-      m.get(k)!.push(inc);
-    }
-    return DOMAIN_ORDER.filter((d) => m.has(d)).map((d) => ({ domain: d, claims: m.get(d)! }));
-  }, [incidents]);
-
-  const queueCount = queueByDomain.reduce((n, g) => n + g.claims.length, 0);
+  const sev = severityOf(activeClaim);
+  const sevBadge =
+    sev === 'critical' || sev === 'high'
+      ? 'bg-rose-500/18 text-rose-400 border-rose-500/40'
+      : sev === 'medium'
+      ? 'bg-amber-500/18 text-amber-400 border-amber-500/40'
+      : 'bg-[#14E6B8]/18 text-[#14E6B8] border-[#14E6B8]/40';
 
   return (
-    <div className="space-y-10">
-      <PageHeader
-        kicker={t('ev.kicker2')}
-        title={t('ev.title2')}
-        subtitle={t('ev.subtitle2')}
-      />
-
-      {/* ── RAG vector store ───────────────────────────────── */}
-      <section>
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm tracking-widest uppercase text-slate-400 font-bold">
-            RAG evidence store
-          </h2>
-          <span className="text-xs text-slate-500">
-            {evidenceStore.count} indexed · {linked} linked to a claim
-          </span>
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
+            Evidence Review
+          </h1>
+          <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+            Review and verify evidence retrieved for the claims
+          </p>
         </div>
 
-        <div className="premium-card p-6 space-y-5">
-          <div className="rounded-md border border-cyan-900/60 bg-cyan-950/20 p-3 text-xs text-slate-300">
-            <span className="font-bold text-cyan-300">These are verified fact-checks, not misinformation.</span>{' '}
-            Each is a published debunk or authority statement from Snopes, FactCheck.org, Full Fact,
-            PolitiFact or WHO. The Narrative Drafter can only assert what it finds here. Where a
-            document has actually been used to rebut a claim, that claim is linked underneath it —
-            click through to read the counter-narrative it produced.
-          </div>
-
-          {/* Filters - only meaningful once a subject has been chosen */}
-          <div className={`flex flex-wrap items-center gap-2 ${domain === null ? 'hidden' : ''}`}>
-            <button onClick={() => setDomain(null)} className="filter-chip">
-              &larr; {t('ev.backToCategories')}
-            </button>
-            {domain !== null && domain !== 'all' && (
-              <span className="text-xs text-slate-400">
-                {t('ev.showingFrom')}{' '}
-                <b className="text-cyan-300">{td(domain as ClaimDomain)}</b>
-              </span>
-            )}
-            <label className="flex items-center gap-1.5 text-xs text-slate-400 ml-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlyUsed}
-                onChange={(e) => setOnlyUsed(e.target.checked)}
-                className="accent-cyan-500"
-              />
-              only evidence in use
-            </label>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search snippets…"
-              className="ml-auto bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200 w-56 focus:outline-none focus:border-cyan-500"
-            />
-          </div>
-
-          {domain === null ? (
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-sm font-bold text-slate-200">{t('ev.pickCategory')}</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  {t('ev.pickHint').replace('{n}', String(evidenceStore.count))}
-                </p>
-              </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {DOMAIN_ORDER.filter((d) => (domainCounts.get(d) || 0) > 0).map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDomain(d)}
-                    className="text-left rounded-lg border border-slate-700 hover:border-cyan-500 bg-slate-900/40 hover:bg-cyan-950/30 p-4 transition-all group"
-                  >
-                    <div className="text-sm font-bold text-slate-100 group-hover:text-cyan-300">
-                      {td(d)}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500 mt-1">
-                      {domainCounts.get(d)} {t('ev.docsInCategory')}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : evidenceStore.count === 0 ? (
-            <div className="text-sm text-amber-300/80 border border-amber-800/50 rounded-md p-4">
-              The RAG store is empty. Counter-narrative drafting will return “no evidence” until
-              fact-checks are indexed below.
-            </div>
-          ) : shown === 0 ? (
-            <div className="text-sm text-slate-500">No snippets match those filters.</div>
-          ) : (
-            <div className="space-y-7">
-              {grouped.map(({ domain: d, docs }) => (
-                <div key={d}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <h3 className="text-xs font-bold uppercase tracking-widest text-cyan-300">
-                      {td(d)}
-                    </h3>
-                    <span className="text-[10px] font-mono text-slate-600">{docs.length}</span>
-                    <div className="flex-1 h-px bg-slate-800" />
-                  </div>
-                  <div className="grid md:grid-cols-2 gap-3">
-                    {docs.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="rounded-xl border border-slate-800 p-4 bg-slate-950/40 flex flex-col"
-                      >
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-                            {doc.publisher || 'source'}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-600">
-                            verified fact-check
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-200 flex-1">{doc.text}</p>
-
-                        {doc.used_by?.length ? (
-                          <div className="mt-3 pt-3 border-t border-slate-800">
-                            <div className="text-[10px] uppercase tracking-widest text-slate-500 mb-1.5">
-                              Rebuts {doc.used_by.length} claim{doc.used_by.length === 1 ? '' : 's'}
-                            </div>
-                            <div className="space-y-1">
-                              {doc.used_by.map((u) => (
-                                <button
-                                  key={u.id}
-                                  onClick={() => openClaim(u.id)}
-                                  className="block text-left text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
-                                >
-                                  “{u.claim}”
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-3 pt-3 border-t border-slate-800 text-[11px] text-slate-600">
-                            Not yet matched to any claim.
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+        {incidents.length > 1 && activeClaim && (
+          <div className="relative">
+            <select
+              value={activeClaim.id}
+              onChange={(e) => setCurrentIncidentId(e.target.value)}
+              aria-label="Select claim to review evidence"
+              className="appearance-none max-w-[320px] pl-3 pr-8 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--page-fg)] focus:outline-none focus:border-[#14E6B8]/50 cursor-pointer truncate"
+            >
+              {incidents.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id}: {c.claimText.slice(0, 50)}...
+                </option>
               ))}
-            </div>
-          )}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        )}
+      </div>
 
-          {/* Index a new snippet — writes to the real store */}
-          <div className="border-t border-slate-800 pt-4">
-            <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-2">
-              Index a verified fact-check
+      {/* Exact 2-Column Layout matching Reference Image 2 */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left Column: Selected Claim Card + 3D Magnifier Illustration */}
+        <div className="lg:col-span-5 premium-card p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-medium text-[var(--text-muted)]">Claim</span>
+              {activeClaim && (
+                <span className="font-mono-code text-[11px] text-[var(--text-muted)]">
+                  {activeClaim.id}
+                </span>
+              )}
             </div>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={2}
-                placeholder="Paste a short, factual statement from a trusted source…"
-                className="flex-1 bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
-              />
+
+            {activeClaim ? (
+              <>
+                <h2 className="text-[17px] font-semibold leading-snug text-[var(--page-fg)]">
+                  “{activeClaim.claimText}”
+                </h2>
+
+                <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold border capitalize ${sevBadge}`}
+                  >
+                    {sev}
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    Confidence:{' '}
+                    <strong className="font-mono-code text-[var(--page-fg)]">
+                      {((activeClaim.detector?.confidence ?? 0) / 100).toFixed(2)}
+                    </strong>
+                  </span>
+                </div>
+
+                {/* Human-in-the-loop Gate */}
+                <div className="pt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleReviewDecision(activeClaim.id, true)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeClaim.humanReview?.status === 'approved'
+                        ? 'bg-[#14E6B8] text-[#04211A]'
+                        : 'bg-[#14E6B8]/15 border border-[#14E6B8]/40 text-[#14E6B8] hover:bg-[#14E6B8]/25'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>
+                      {activeClaim.humanReview?.status === 'approved' ? 'Approved' : 'Approve'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleReviewDecision(activeClaim.id, false)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeClaim.humanReview?.status === 'rejected'
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-rose-500/10 border border-rose-500/35 text-rose-400 hover:bg-rose-500/20'
+                    }`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>
+                      {activeClaim.humanReview?.status === 'rejected' ? 'Rejected' : 'Reject'}
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="py-4 text-sm text-[var(--text-muted)]">
+                No active claims queued yet. You can index or browse fact-checks in the corpus on the right.
+              </div>
+            )}
+          </div>
+
+          {/* 3D Glass Document & Magnifier Illustration */}
+          <div className="pt-2 flex justify-center">
+            <GlassMagnifier3D className="w-52 h-40" />
+          </div>
+        </div>
+
+        {/* Right Column: Retrieved Evidence Cards Stack */}
+        <div className="lg:col-span-7 premium-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[15.5px] font-semibold text-[var(--page-fg)]">
+              Retrieved Evidence ({docs.length})
+            </h2>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('all')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                    viewMode === 'all'
+                      ? 'bg-[#14E6B8] text-[#04211A] font-semibold'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  All ({evidenceStore.documents?.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('matched')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                    viewMode === 'matched'
+                      ? 'bg-[#14E6B8] text-[#04211A] font-semibold'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Claim
+                </button>
+              </div>
+
               <button
-                onClick={() => {
-                  handleAddEvidence(draft);
-                  setDraft('');
-                }}
-                disabled={!draft.trim()}
-                className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white disabled:opacity-50 self-start"
+                type="button"
+                onClick={() => setShowIndexDrawer((v) => !v)}
+                className="px-2.5 py-1 rounded-lg bg-[#14E6B8]/15 border border-[#14E6B8]/40 text-[#14E6B8] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#14E6B8]/25"
               >
-                Index
+                <PlusCircle className="w-3 h-3" />
+                <span>Add</span>
               </button>
             </div>
           </div>
-        </div>
-      </section>
 
-      {/* ── Human review queue, grouped by the same domains ── */}
-      <section>
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm tracking-widest uppercase text-amber-300 font-bold">
-            Human review queue
-          </h2>
-          <span className="text-xs text-slate-500">{queueCount} awaiting a decision</span>
-        </div>
+          {/* Expandable ChromaDB Indexer */}
+          {showIndexDrawer && (
+            <form
+              onSubmit={submitNewFactCheck}
+              className="p-3 rounded-xl bg-[var(--bg-sunken)] border border-[#14E6B8]/35 flex gap-2"
+            >
+              <input
+                type="text"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Paste verified publisher statement to index in ChromaDB..."
+                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[#14E6B8]/55 focus:outline-none text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)]"
+              />
+              <button
+                type="submit"
+                disabled={!draft.trim()}
+                className="px-3.5 py-1.5 rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] disabled:opacity-45 text-[#04211A] text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                Index
+              </button>
+            </form>
+          )}
 
-        {queueCount === 0 ? (
-          <div className="premium-card p-10 text-center text-slate-500">
-            No claims currently require human review.
-          </div>
-        ) : (
-          <div className="space-y-7">
-            {queueByDomain.map(({ domain: d, claims }) => (
-              <div key={d}>
-                <div className="flex items-center gap-2 mb-3">
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-amber-300/80">
-                    {td(d)}
-                  </h3>
-                  <span className="text-[10px] font-mono text-slate-600">{claims.length}</span>
-                  <div className="flex-1 h-px bg-slate-800" />
-                </div>
-
-                <div className="space-y-4">
-                  {claims.map((inc) => {
-                    const sev = severityOf(inc);
-                    const tone = severityTone(sev);
-                    const srcCount = inc.ragDrafter?.sources?.length ?? 0;
-                    return (
-                      <div key={inc.id} className="premium-card p-5">
-                        {inc.currentStage === 'hitl_gate' && (
-                          <div className="flex items-center gap-2 text-amber-300 text-[10px] font-bold tracking-widest uppercase mb-2">
-                            ⚠ Auto-escalated - high severity
-                          </div>
-                        )}
-                        <p className="text-slate-100">“{inc.claimText}”</p>
-                        <div className={`flex flex-wrap gap-4 mt-3 text-[11px] uppercase tracking-wider ${tone.text}`}>
-                          <span>Severity {sev}</span>
-                          <span>Confidence {inc.detector?.confidence ?? '—'}%</span>
-                          <span>Origin {inc.origin?.patientZero.username ?? '—'}</span>
-                          <span>Spread {formatReach(inc.spread?.projected6hReachUncontained)}</span>
-                          <span>Evidence {srcCount} src</span>
+          {/* Evidence Stack */}
+          {docs.length === 0 ? (
+            <div className="py-12 text-center text-sm text-[var(--text-muted)]">
+              No indexed evidence documents match the current filter.
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+              {docs.slice(0, 30).map((doc) => {
+                const isOpen = expandedId === doc.id;
+                const usedCount = doc.used_by?.length ?? 0;
+                return (
+                  <div
+                    key={doc.id}
+                    className="rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/40 transition-colors p-4"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#14E6B8]/12 border border-[#14E6B8]/30 flex items-center justify-center shrink-0 mt-0.5">
+                          <FileCheck2 className="w-4 h-4 text-[#14E6B8]" />
                         </div>
-
-                        {inc.detector?.reasoning && (
-                          <p className="text-sm text-slate-400 mt-3">
-                            <span className="text-slate-500">Why flagged: </span>
-                            {inc.detector.reasoning}
+                        <div className="min-w-0">
+                          <p
+                            className={`text-[13.5px] font-medium text-[var(--page-fg)] leading-snug ${
+                              isOpen ? '' : 'line-clamp-2'
+                            }`}
+                          >
+                            {doc.text}
                           </p>
-                        )}
-
-                        {inc.detector?.manipulationTechniques?.length ? (
-                          <div className="flex flex-wrap gap-1.5 mt-2">
-                            {inc.detector.manipulationTechniques.map((tech, i) => (
-                              <span
-                                key={i}
-                                className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900"
-                              >
-                                {tech}
+                          <div className="text-[11.5px] text-[var(--text-muted)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                            <span>{doc.publisher || 'Verified Publisher'}</span>
+                            {doc.domain && (
+                              <span>· {DOMAIN_LABELS[doc.domain] ?? doc.domain}</span>
+                            )}
+                            {usedCount > 0 && (
+                              <span className="text-[#14E6B8] font-medium">
+                                · Rebuts {usedCount} claim{usedCount > 1 ? 's' : ''}
                               </span>
-                            ))}
+                            )}
                           </div>
-                        ) : null}
-
-                        <p className="text-sm text-slate-400 mt-3">
-                          <span className="text-slate-500">Counter-narrative: </span>
-                          {srcCount
-                            ? inc.ragDrafter?.counterNarrative.fullRebuttal
-                            : `not generated — no ${DOMAIN_LABELS[d].toLowerCase()} evidence in the store matched this claim.`}
-                        </p>
-
-                        <div className="flex flex-wrap gap-2 mt-4">
-                          <button
-                            onClick={() => handleReviewDecision(inc.id, true)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-emerald-600 text-white"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            onClick={() => handleReviewDecision(inc.id, false)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-rose-950 border border-rose-700 text-rose-200"
-                          >
-                            Reject
-                          </button>
-                          <button
-                            onClick={() => openClaim(inc.id)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-slate-800 border border-slate-600"
-                          >
-                            Open full analysis
-                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(isOpen ? null : doc.id)}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/50 text-xs font-medium text-[var(--page-fg)] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <span>{isOpen ? 'Hide' : 'View'}</span>
+                        {isOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+
+                    {isOpen && doc.used_by && doc.used_by.length > 0 && (
+                      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] space-y-1.5">
+                        <div className="text-[11px] font-mono-code uppercase tracking-wider text-[var(--text-muted)]">
+                          Linked Claims Rebutted
+                        </div>
+                        {doc.used_by.map((refClaim) => (
+                          <button
+                            key={refClaim.id}
+                            type="button"
+                            onClick={() => {
+                              setCurrentIncidentId(refClaim.id);
+                              setPage('investigation');
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/45 text-xs text-[var(--page-fg)] flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="truncate">“{refClaim.claim}”</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14E6B8] shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };
