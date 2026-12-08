@@ -308,7 +308,7 @@ PULL_MAX_TOTAL = int(os.getenv("PULL_MAX_TOTAL", "10"))
 PULL_CLAIMS_PER_LANGUAGE = int(os.getenv("PULL_CLAIMS_PER_LANGUAGE", "5"))
 # Hard limit on posts analysed for one language, so a language whose posts are
 # nearly all dropped cannot run the pull (and the Groq quota) without end.
-PULL_MAX_TRIES_PER_LANGUAGE = int(os.getenv("PULL_MAX_TRIES_PER_LANGUAGE", "20"))
+PULL_MAX_TRIES_PER_LANGUAGE = int(os.getenv("PULL_MAX_TRIES_PER_LANGUAGE", "10"))
 # Posts in a row the model could not judge (rate limit / outage) before the pull gives up.
 PULL_MAX_CONSECUTIVE_UNAVAILABLE = 3
 

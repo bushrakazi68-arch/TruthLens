@@ -216,7 +216,7 @@ were set empirically, not assumed.
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
 | `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
-| `PULL_MAX_TRIES_PER_LANGUAGE` | `20` | Most posts analysed for one language, so a language whose posts are nearly all ordinary news cannot run the pull on indefinitely |
+| `PULL_MAX_TRIES_PER_LANGUAGE` | `10` | Most posts analysed for one language (so at most 40 per pull, about 7 minutes). A language whose posts are mostly ordinary news ends with fewer than 5 claims instead of running on |
 | `PULL_MAX_TOTAL` | `10` | Fixed-batch pulls only (`PULL_CLAIMS_PER_LANGUAGE=0`, or an explicit `max_total`): posts analysed per pull |
 | `PULL_LANGUAGE_QUOTA` | `te=3,hi=2,mr=1` | Fixed-batch pulls only: slots reserved per language so regional posts are not crowded out by higher-scoring English ones (capped at 60% of the batch; empty turns it off) |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model used by agents 1, 2 and 4 |
