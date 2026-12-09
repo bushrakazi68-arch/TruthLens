@@ -19,7 +19,6 @@ import {
   EvidenceStore,
   NO_EVIDENCE_FILTERS,
   SOURCE_TYPE_LABEL,
-  describeNewsApi,
   describeRefresh,
   domainTally,
   formatWhen,
@@ -117,9 +116,8 @@ const LiveEvidencePanel = ({
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
         <span className="uppercase tracking-widest text-slate-500">Live sources</span>
         <span className="px-2 py-0.5 rounded border border-slate-700">
-          Fact-check &amp; news feeds · हिंदी · मराठी · తెలుగు · English
+          Fact-checker feeds · हिंदी · मराठी · తెలుగు · English
         </span>
-        <span className="px-2 py-0.5 rounded border border-slate-700">{describeNewsApi(src)}</span>
         <span className="px-2 py-0.5 rounded border border-slate-700">
           Google Fact Check: {src?.factcheck_api.configured ? 'connected' : 'not set up'}
         </span>
@@ -345,9 +343,9 @@ export const EvidenceReviewPage = ({
 
         <div className="premium-card p-6 space-y-5">
           <div className="rounded-md border border-cyan-900/60 bg-cyan-950/20 p-3 text-xs text-slate-300">
-            <span className="font-bold text-cyan-300">These are published fact-checks and news reports, not misinformation.</span>{' '}
-            <b>Live</b> evidence is fetched for each claim while it is analysed, from fact-checkers and
-            news outlets in the claim&rsquo;s own language. <b>Added by you</b> is what you inject below.{' '}
+            <span className="font-bold text-cyan-300">These are published fact-checks, not misinformation.</span>{' '}
+            <b>Live</b> evidence is fetched for each claim while it is analysed, from fact-checkers in
+            the claim&rsquo;s own language. Ordinary news and social posts are never used as evidence. <b>Added by you</b> is what you inject below.{' '}
             <b>Curated</b> fact-checks were indexed in advance. The Narrative Drafter can only assert what
             it finds here, and ignores anything about a different claim. Where a document was used to
             rebut a claim, that claim is linked underneath it.

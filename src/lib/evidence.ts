@@ -26,7 +26,6 @@ export interface EvidenceDoc {
 export interface EvidenceSources {
   enabled: boolean;
   rss_feeds: Record<string, number>;
-  newsapi: { configured: boolean; used_today: number; daily_budget: number; blocked: boolean };
   factcheck_api: { configured: boolean };
 }
 
@@ -113,14 +112,6 @@ export function domainTally(docs: EvidenceDoc[]): Map<ClaimDomain, { total: numb
     m.set(k, cur);
   }
   return m;
-}
-
-/** Plain-language state of the NewsAPI quota, for the sources line. */
-export function describeNewsApi(s?: EvidenceSources): string {
-  const n = s?.newsapi;
-  if (!n || !n.configured) return 'NewsAPI: no key';
-  if (n.blocked) return 'NewsAPI: limit reached for today';
-  return `NewsAPI: ${n.used_today}/${n.daily_budget} requests used today`;
 }
 
 /** A date the reader can understand, or '' if it is missing or unparseable. */

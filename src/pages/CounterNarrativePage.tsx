@@ -221,7 +221,7 @@ export const CounterNarrativePage = ({
           <span className="text-[11px] font-mono text-slate-500">{sources.length} used</span>
         </div>
         <p className="text-xs text-slate-500 mb-4">
-          Fact-checks and news reports gathered for this claim (live, in its own language, plus the
+          Fact-checks gathered for this claim (live, in its own language, plus the
           closest documents already in the store). The drafter ignores anything about a different
           claim; these are the sources it actually relied on, and the only facts it was allowed to use.
         </p>

@@ -3,19 +3,19 @@ Live evidence: find fresh, published material that bears on a specific claim.
 
 The Narrative Drafter used to answer from a corpus indexed once at start-up, so
 a claim about this week's story usually had nothing to be checked against. This
-module fetches evidence at the moment a claim is analysed, from every source we
-hold a key for, stores it in the same vector database (so it shows on the
+module fetches evidence at the moment a claim is analysed, stores what the
+counter-narrative relied on in the same vector database (so it shows on the
 Evidence page and is reused later), and hands it to the drafter.
+
+Evidence comes only from vetted sources. Claims come from unvetted feeds on
+purpose, so ordinary news and social posts are never evidence: repetition is
+not proof, and a correction must not be able to cite misinformation.
 
 Sources
 -------
-* Fact-check and news RSS feeds in the claim's own language (Hindi, Marathi,
+* Fact-checker RSS feeds (and WHO) in the claim's own language (Hindi, Marathi,
   Telugu, English). No key needed. A claim in Telugu is matched against Telugu
-  fact-checkers (Newsmeter, Factly, Vishvas) and Telugu news, plus the English
-  fact-checkers.
-* NewsAPI (needs NEWS_API_KEY). English only - NewsAPI does not index Hindi,
-  Marathi or Telugu - so it is queried with the claim's English wording. It has
-  a daily request quota, so it is capped by EVIDENCE_NEWSAPI_DAILY_BUDGET.
+  fact-checkers (Newsmeter, Factly, Vishvas) plus the English ones.
 * Google Fact Check Tools (optional, needs GOOGLE_FACT_CHECK_API_KEY). Searches
   published fact-checks in all four languages.
 
@@ -43,7 +43,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from ingestion import rss_ingestion
-from ingestion.freshness import cutoff_iso, NEWSAPI_MAX_LOOKBACK_DAYS
 
 
 def _env_int(name: str, default: int) -> int:
@@ -71,8 +70,6 @@ EVIDENCE_TIMEOUT_S = _env_float("EVIDENCE_TIMEOUT_S", 25.0)
 # Feeds are cached so one pull of 20 claims reads each publisher once, not 20 times.
 FEED_TTL_S = _env_int("EVIDENCE_FEED_TTL_S", 900)
 FEED_ENTRIES = _env_int("EVIDENCE_FEED_ENTRIES", 30)
-# NewsAPI's free plan is 100 requests/day and the pull itself uses some.
-NEWSAPI_DAILY_BUDGET = _env_int("EVIDENCE_NEWSAPI_DAILY_BUDGET", 20)
 
 # This is only the cheap first filter. Words cannot tell the same story from a
 # different story about the same people, so the Narrative Drafter makes the
@@ -80,13 +77,9 @@ NEWSAPI_DAILY_BUDGET = _env_int("EVIDENCE_NEWSAPI_DAILY_BUDGET", 20)
 # reports which items it actually relied on.
 # A candidate is passed on when it covers at least this share of the
 # claim's (rarity-weighted) wording and shares at least MIN_SHARED words
-# (2 for very short claims). Fact-checks have a lower bar than news: a debunk of
-# the claim is what we are looking for, whereas a news story can share the same
-# words without bearing on it.
+# (2 for very short claims).
 MIN_SHARED = 3
 MIN_COVERAGE_FACT_CHECK = _env_float("EVIDENCE_MIN_COVERAGE_FACT_CHECK", 0.35)
-MIN_COVERAGE_NEWS = _env_float("EVIDENCE_MIN_COVERAGE_NEWS", 0.45)
-FACT_CHECK_BONUS = 1.5
 
 # Feed names are the keys of rss_ingestion.RSS_FEEDS.
 FACT_CHECK_FEEDS = {
@@ -95,16 +88,7 @@ FACT_CHECK_FEEDS = {
     "te": ["Newsmeter Telugu", "Factly Telugu", "Vishvas News Telugu"],
     "mr": ["Vishvas News Marathi", "FactCrescendo Marathi"],
 }
-NEWS_FEEDS = {
-    "en": ["BBC News", "Times of India", "NDTV", "Al Jazeera", "The Guardian", "NPR"],
-    "hi": ["BBC Hindi", "NDTV India", "Amar Ujala", "Dainik Bhaskar", "Aaj Tak"],
-    "te": ["BBC Telugu", "Sakshi", "TV9 Telugu", "NTV Telugu", "10TV",
-           "Namasthe Telangana", "Oneindia Telugu"],
-    "mr": ["BBC Marathi", "TV9 Marathi", "ABP Majha", "Saam TV", "Maharashtra Desha"],
-}
-
 KIND_FACT_CHECK = "fact_check"
-KIND_NEWS = "news"
 
 
 # ─── keyword matching ────────────────────────────────────────
@@ -233,129 +217,37 @@ def clear_feed_cache() -> None:
         _feed_cache.clear()
 
 
-def _feeds_for(language: str) -> list[tuple[str, str]]:
-    """(feed name, kind) for the claim's language, fact-checkers first."""
+def _feeds_for(language: str) -> list[str]:
+    """Fact-checker feeds for the claim's language, then the English ones."""
     lang = language if language in FACT_CHECK_FEEDS else "en"
-    names = [(n, KIND_FACT_CHECK) for n in FACT_CHECK_FEEDS[lang]]
+    names = list(FACT_CHECK_FEEDS[lang])
     if lang != "en":
-        names += [(n, KIND_FACT_CHECK) for n in FACT_CHECK_FEEDS["en"]]
-    names += [(n, KIND_NEWS) for n in NEWS_FEEDS[lang]]
-    if lang != "en":
-        names += [(n, KIND_NEWS) for n in NEWS_FEEDS["en"][:3]]
+        names += FACT_CHECK_FEEDS["en"]
     seen, out = set(), []
-    for n, k in names:
+    for n in names:
         if n not in seen:
             seen.add(n)
-            out.append((n, k))
+            out.append(n)
     return out
 
 
 def rss_candidates(language: str) -> list[dict]:
-    """Every cached entry of the feeds relevant to `language`, read in parallel."""
+    """Every cached entry of the fact-checker feeds relevant to `language`, read in parallel."""
     feeds = _feeds_for(language)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        batches = list(pool.map(lambda f: _feed_entries(f[0]), feeds))
+        batches = list(pool.map(_feed_entries, feeds))
     out = []
-    for (name, kind), entries in zip(feeds, batches):
+    for name, entries in zip(feeds, batches):
         for e in entries:
             out.append({
                 "text": e.get("text", ""),
                 "publisher": name,
                 "url": e.get("url", ""),
                 "published": e.get("published_at", ""),
-                "kind": kind,
+                "kind": KIND_FACT_CHECK,
                 "origin": "rss",
-                "language": e.get("language_hint") or ("en" if name in FACT_CHECK_FEEDS["en"] + NEWS_FEEDS["en"] else language),
+                "language": e.get("language_hint") or ("en" if name in FACT_CHECK_FEEDS["en"] else language),
             })
-    return out
-
-
-_news_budget = {"day": "", "used": 0, "blocked": False}
-_news_lock = threading.Lock()
-
-
-def _news_take_budget() -> bool:
-    """Reserve one NewsAPI request for today. False once the budget is spent or NewsAPI said stop."""
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    with _news_lock:
-        if _news_budget["day"] != today:
-            _news_budget.update(day=today, used=0, blocked=False)
-        if _news_budget["blocked"] or _news_budget["used"] >= NEWSAPI_DAILY_BUDGET:
-            return False
-        _news_budget["used"] += 1
-        return True
-
-
-def newsapi_status() -> dict:
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    with _news_lock:
-        used = _news_budget["used"] if _news_budget["day"] == today else 0
-        blocked = _news_budget["blocked"] and _news_budget["day"] == today
-    return {
-        "configured": bool(os.getenv("NEWS_API_KEY")),
-        "used_today": used,
-        "daily_budget": NEWSAPI_DAILY_BUDGET,
-        "blocked": blocked,
-    }
-
-
-_GENERIC_QUERY_WORDS = frozenset("claim claims video viral fake false true shared post says said".split())
-
-
-def newsapi_query(claim: str, max_terms: int = 4) -> str:
-    """The most distinctive English words of the claim, as a NewsAPI query."""
-    words, seen = [], set()
-    for tok in re.findall(r"[A-Za-z0-9]+", claim or ""):
-        low = tok.lower()
-        if low in _STOP or low in _GENERIC_QUERY_WORDS or low in seen or len(low) < 3:
-            continue
-        seen.add(low)
-        words.append(tok)
-    # Longer words are rarer and more specific; keep reading order for readability.
-    keep = set(sorted(words, key=len, reverse=True)[:max_terms])
-    return " ".join(w for w in words if w in keep)
-
-
-def newsapi_candidates(claim: str) -> list[dict]:
-    """English articles about the claim. [] when unconfigured, over budget or failing."""
-    if not os.getenv("NEWS_API_KEY"):
-        return []
-    query = newsapi_query(claim)
-    if not query or not _news_take_budget():
-        return []
-    try:
-        from ingestion.news_ingestion import news_client
-        extra = {}
-        after = cutoff_iso(NEWSAPI_MAX_LOOKBACK_DAYS)
-        if after:
-            extra["from_param"] = after.rstrip("Z")
-        resp = news_client.get_everything(
-            q=query, language="en", sort_by="relevancy", page_size=8, **extra
-        )
-    except Exception as e:
-        msg = str(e).lower()
-        if "ratelimit" in msg or "rate limit" in msg or "maximum" in msg or "too many" in msg:
-            with _news_lock:
-                _news_budget["blocked"] = True
-        print(f"[evidence] NewsAPI: {e}")
-        return []
-
-    out = []
-    for art in resp.get("articles", []) or []:
-        title = (art.get("title") or "").strip()
-        if not title or title == "[Removed]":
-            continue
-        desc = rss_ingestion._plain(art.get("description") or "")
-        text = f"{title}. {desc[:300]}" if desc and not desc.startswith(title) else title
-        out.append({
-            "text": rss_ingestion._plain(text),
-            "publisher": ((art.get("source") or {}).get("name")) or "NewsAPI",
-            "url": art.get("url") or "",
-            "published": art.get("publishedAt") or "",
-            "kind": KIND_NEWS,
-            "origin": "newsapi",
-            "language": "en",
-        })
     return out
 
 
@@ -437,7 +329,7 @@ def _dedupe(ranked: list[dict]) -> list[dict]:
 
 
 def _passes(c: dict) -> bool:
-    floor = MIN_COVERAGE_FACT_CHECK if c["kind"] == KIND_FACT_CHECK else MIN_COVERAGE_NEWS
+    floor = MIN_COVERAGE_FACT_CHECK
     needed = 2 if c.get("query_size", 0) <= 4 else MIN_SHARED
     return len(c["shared"]) >= needed and c["coverage"] >= floor
 
@@ -449,8 +341,7 @@ def select_evidence(claim: str, original: str, candidates: list[dict],
     pool = [c for c in candidates if c.get("url") not in exclude]
     ranked = rank_candidates(keywords(claim), keywords(original), pool)
     good = [c for c in ranked if _passes(c)]
-    good.sort(key=lambda c: c["coverage"] * (FACT_CHECK_BONUS if c["kind"] == KIND_FACT_CHECK else 1.0),
-              reverse=True)
+    good.sort(key=lambda c: c["coverage"], reverse=True)
     return _dedupe(good)[:limit]
 
 
@@ -492,33 +383,26 @@ def gather_live_evidence(claim: str, original: str = "", language: str = "en", *
     claim, original = claim.strip(), (original or "").strip()
     language = language if language in FACT_CHECK_FEEDS else "en"
 
-    # Feeds and Google Fact Check cost nothing, so they always run, in parallel.
-    # NewsAPI has a small daily quota (and the pull itself spends some of it), so
-    # it is only asked when those did not already find enough evidence.
     deadline = started + EVIDENCE_TIMEOUT_S
     candidates: list[dict] = []
 
-    def run(jobs: dict) -> None:
-        # Not a `with` block: leaving it would wait for a stuck source.
-        pool = ThreadPoolExecutor(max_workers=len(jobs))
-        futures = {name: pool.submit(fn) for name, fn in jobs.items()}
-        for name, fut in futures.items():
-            try:
-                candidates.extend(fut.result(timeout=max(0.1, deadline - time.perf_counter())))
-            except FutureTimeout:
-                result.errors.append(f"{name}: timed out")
-            except Exception as e:
-                result.errors.append(f"{name}: {e}")
-        pool.shutdown(wait=False)
-
-    run({
+    jobs = {
         "rss": lambda: rss_candidates(language),
         "factcheck_api": lambda: factcheck_api_candidates(claim, original, language),
-    })
+    }
+    # Not a `with` block: leaving it would wait for a stuck source.
+    pool = ThreadPoolExecutor(max_workers=len(jobs))
+    futures = {name: pool.submit(fn) for name, fn in jobs.items()}
+    for name, fut in futures.items():
+        try:
+            candidates.extend(fut.result(timeout=max(0.1, deadline - time.perf_counter())))
+        except FutureTimeout:
+            result.errors.append(f"{name}: timed out")
+        except Exception as e:
+            result.errors.append(f"{name}: {e}")
+    pool.shutdown(wait=False)
+
     chosen = select_evidence(claim, original, candidates, exclude_urls)
-    if len(chosen) < EVIDENCE_PER_CLAIM:
-        run({"newsapi": lambda: newsapi_candidates(claim)})
-        chosen = select_evidence(claim, original, candidates, exclude_urls)
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for c in chosen:
@@ -536,7 +420,6 @@ def status() -> dict:
     """What live evidence can currently draw on (shown on the Evidence page)."""
     return {
         "enabled": enabled(),
-        "rss_feeds": {lang: len(FACT_CHECK_FEEDS[lang]) + len(NEWS_FEEDS[lang]) for lang in FACT_CHECK_FEEDS},
-        "newsapi": newsapi_status(),
+        "rss_feeds": {lang: len(FACT_CHECK_FEEDS[lang]) for lang in FACT_CHECK_FEEDS},
         "factcheck_api": {"configured": factcheck_api_configured()},
     }

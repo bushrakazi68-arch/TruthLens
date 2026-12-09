@@ -85,11 +85,16 @@ class TestRankingAndSelection(unittest.TestCase):
         self.assertEqual(ef.select_evidence("x", HI_CLAIM, [c], exclude_urls={"https://origin.test/post"}), [])
         self.assertEqual(len(ef.select_evidence("x", HI_CLAIM, [c], exclude_urls={""})), 1)
 
-    def test_TC281_a_fact_check_beats_an_equally_matching_news_report(self):
-        fc = cand(HI_MATCH, kind=ef.KIND_FACT_CHECK)
-        news = cand(HI_MATCH + " ", kind=ef.KIND_NEWS, url="https://n.test/1")
-        chosen = ef.select_evidence("x", HI_CLAIM, [news, fc])
-        self.assertEqual(chosen[0]["kind"], ef.KIND_FACT_CHECK)
+    def test_TC281_ordinary_news_is_never_a_candidate_whatever_the_language(self):
+        from ingestion import rss_ingestion
+        news = {"BBC News", "Times of India", "NDTV", "Al Jazeera", "The Guardian", "NPR", "BBC Hindi",
+                "NDTV India", "Amar Ujala", "Dainik Bhaskar", "Aaj Tak", "BBC Telugu", "Sakshi", "TV9 Telugu",
+                "NTV Telugu", "10TV", "Namasthe Telangana", "Oneindia Telugu", "BBC Marathi", "TV9 Marathi",
+                "ABP Majha", "Saam TV", "Maharashtra Desha"}
+        for lang in ("en", "hi", "mr", "te", "xx"):
+            names = set(ef._feeds_for(lang))
+            self.assertFalse(names & news, (lang, names & news))
+            self.assertTrue(names <= set(rss_ingestion.RSS_FEEDS))
 
     def test_TC282_the_same_article_is_returned_once_and_the_limit_is_respected(self):
         same = [cand(HI_MATCH, url="https://a.test/1"), cand(HI_MATCH, url="https://a.test/1")]
@@ -107,24 +112,20 @@ class TestFeeds(unittest.TestCase):
         ef.clear_feed_cache()
 
     def test_TC284_a_telugu_claim_uses_telugu_fact_checkers_then_english_ones(self):
-        feeds = ef._feeds_for("te")
-        names = [n for n, _ in feeds]
+        names = ef._feeds_for("te")
         self.assertEqual(names[0], "Newsmeter Telugu")
         self.assertIn("Snopes", names)
-        self.assertIn("Sakshi", names)
         self.assertNotIn("BOOM Hindi", names)
-        self.assertEqual(dict(feeds)["Newsmeter Telugu"], ef.KIND_FACT_CHECK)
-        self.assertEqual(dict(feeds)["Sakshi"], ef.KIND_NEWS)
+        self.assertEqual(len(names), len(set(names)))
 
     def test_TC285_an_unknown_language_falls_back_to_english_feeds(self):
         self.assertEqual(ef._feeds_for("xx"), ef._feeds_for("en"))
 
     def test_TC286_every_configured_feed_name_exists(self):
         from ingestion import rss_ingestion
-        for table in (ef.FACT_CHECK_FEEDS, ef.NEWS_FEEDS):
-            for names in table.values():
-                for n in names:
-                    self.assertIn(n, rss_ingestion.RSS_FEEDS, n)
+        for names in ef.FACT_CHECK_FEEDS.values():
+            for n in names:
+                self.assertIn(n, rss_ingestion.RSS_FEEDS, n)
 
     def test_TC287_a_feed_is_read_once_per_cache_window(self):
         with mock.patch.object(ef.rss_ingestion, "_fetch_one", return_value=[{"text": "t"}]) as fetch:
@@ -143,63 +144,11 @@ class TestFeeds(unittest.TestCase):
         self.assertEqual(ef._feed_entries("No Such Feed"), [])
 
 
-class TestNewsApi(unittest.TestCase):
-    def setUp(self):
-        ef._news_budget.update(day="", used=0, blocked=False)
-
-    def test_TC290_the_query_is_the_distinctive_words_only(self):
-        q = ef.newsapi_query("The viral video claim says hot lemon water cures cancer in seven days")
-        words = q.split()
-        self.assertLessEqual(len(words), 4)
-        self.assertIn("cancer", words)
-        for bad in ("the", "viral", "video", "claim", "says", "in"):
-            self.assertNotIn(bad, [w.lower() for w in words])
-
-    def test_TC291_without_a_key_nothing_is_called_and_no_budget_is_used(self):
-        with mock.patch.dict(os.environ, {"NEWS_API_KEY": ""}):
-            self.assertEqual(ef.newsapi_candidates("hot water cures cancer"), [])
-        self.assertEqual(ef.newsapi_status()["used_today"], 0)
-
-    def test_TC292_articles_become_news_candidates(self):
-        resp = {"articles": [
-            {"title": "Doctors reject hot water cancer cure", "description": "Experts say there is no evidence.",
-             "source": {"name": "BBC News"}, "url": "https://bbc.test/a", "publishedAt": "2026-12-09T08:00:00Z"},
-            {"title": "[Removed]", "description": "", "source": {"name": "x"}, "url": "u"},
-        ]}
-        client = SimpleNamespace(get_everything=mock.Mock(return_value=resp))
-        with mock.patch.dict(os.environ, {"NEWS_API_KEY": "k"}), \
-             mock.patch("ingestion.news_ingestion.news_client", client):
-            out = ef.newsapi_candidates("hot water cures cancer")
-        self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["publisher"], "BBC News")
-        self.assertEqual(out[0]["kind"], ef.KIND_NEWS)
-        self.assertEqual(out[0]["language"], "en")
-        kwargs = client.get_everything.call_args.kwargs
-        self.assertEqual(kwargs["language"], "en")
-        self.assertNotIn("Z", kwargs["from_param"])          # NewsAPI rejects the trailing Z
-
-    def test_TC293_the_daily_budget_stops_further_requests(self):
-        client = SimpleNamespace(get_everything=mock.Mock(return_value={"articles": []}))
-        with mock.patch.dict(os.environ, {"NEWS_API_KEY": "k"}), \
-             mock.patch("ingestion.news_ingestion.news_client", client), \
-             mock.patch.object(ef, "NEWSAPI_DAILY_BUDGET", 2):
-            for _ in range(5):
-                ef.newsapi_candidates("hot water cures cancer")
-        self.assertEqual(client.get_everything.call_count, 2)
-
-    def test_TC294_a_rate_limit_answer_blocks_newsapi_for_the_rest_of_the_day(self):
-        client = SimpleNamespace(get_everything=mock.Mock(side_effect=Exception("rateLimited: too many requests")))
-        with mock.patch.dict(os.environ, {"NEWS_API_KEY": "k"}), \
-             mock.patch("ingestion.news_ingestion.news_client", client):
-            self.assertEqual(ef.newsapi_candidates("hot water cures cancer"), [])
-            ef.newsapi_candidates("hot water cures cancer")
-        self.assertEqual(client.get_everything.call_count, 1)
-        self.assertTrue(ef.newsapi_status()["blocked"])
-
-    def test_TC295_a_new_day_resets_the_budget(self):
-        ef._news_budget.update(day="2020-01-01", used=999, blocked=True)
-        self.assertTrue(ef._news_take_budget())
-
+class TestNoNewsApi(unittest.TestCase):
+    def test_TC290_newsapi_is_not_an_evidence_source(self):
+        # NewsAPI feeds the (unvetted) claims side only.
+        self.assertFalse(hasattr(ef, "newsapi_candidates"))
+        self.assertNotIn("newsapi", ef.status())
 
 class TestFactCheckApi(unittest.TestCase):
     PAYLOAD = {"claims": [{
@@ -247,12 +196,11 @@ class TestFactCheckApi(unittest.TestCase):
 
 
 class TestGather(unittest.TestCase):
-    def _sources(self, rss=None, news=None, fc=None):
+    def _sources(self, rss=None, fc=None):
         return mock.patch.multiple(
             ef,
             rss_candidates=mock.Mock(side_effect=rss if isinstance(rss, Exception) else None,
                                      return_value=[] if rss is None or isinstance(rss, Exception) else rss),
-            newsapi_candidates=mock.Mock(return_value=news or []),
             factcheck_api_candidates=mock.Mock(return_value=fc or []),
         )
 
@@ -268,12 +216,11 @@ class TestGather(unittest.TestCase):
         add.assert_not_called()      # only what the narrative uses is stored, by the caller
 
     def test_TC302_one_failing_source_does_not_stop_the_others(self):
-        with self._sources(rss=RuntimeError("feed down"),
-                           news=[cand("BBC: Doctors say hot water does not cure cancer", language="en",
-                                      kind=ef.KIND_NEWS, origin="newsapi")]), \
-             mock.patch.object(vector_store, "add_document"):
+        fc = [cand("Factly: Hot water does not cure cancer, doctors say", language="en",
+                   origin="factcheck_api")]
+        with self._sources(rss=RuntimeError("feed down"), fc=fc),              mock.patch.object(vector_store, "add_document"):
             r = ef.gather_live_evidence("Hot water cures cancer", "Hot water cures cancer", "en")
-        self.assertEqual(r.counts, {"newsapi": 1})
+        self.assertEqual(r.counts, {"factcheck_api": 1})
         self.assertTrue(any("rss" in e for e in r.errors))
 
     def test_TC303_storing_reports_failures_instead_of_raising(self):
@@ -318,24 +265,12 @@ class TestGather(unittest.TestCase):
         self.assertEqual(a, ef.doc_id(cand("different text", url="https://x.test/a")))
         self.assertNotEqual(a, ef.doc_id(cand("t", url="https://x.test/b")))
 
-    def test_TC336_newsapi_is_skipped_when_feeds_already_found_enough_evidence(self):
-        enough = [cand(HI_MATCH + str(i), url=f"https://a.test/{i}") for i in range(ef.EVIDENCE_PER_CLAIM)]
-        with self._sources(rss=enough), mock.patch.object(vector_store, "add_document"):
-            ef.gather_live_evidence("x", HI_CLAIM, "hi")
-            called = ef.newsapi_candidates.called
-        self.assertFalse(called)
-
-    def test_TC337_newsapi_is_asked_when_feeds_found_too_little(self):
-        with self._sources(rss=[cand(HI_MATCH)]), mock.patch.object(vector_store, "add_document"):
-            ef.gather_live_evidence("x", HI_CLAIM, "hi")
-            called = ef.newsapi_candidates.called
-        self.assertTrue(called)
-
     def test_TC308_status_reports_what_is_configured(self):
-        with mock.patch.dict(os.environ, {"NEWS_API_KEY": "k", "GOOGLE_FACT_CHECK_API_KEY": ""}):
+        with mock.patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": ""}):
             s = ef.status()
-        self.assertTrue(s["newsapi"]["configured"])
         self.assertFalse(s["factcheck_api"]["configured"])
+        with mock.patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": "k"}):
+            self.assertTrue(ef.status()["factcheck_api"]["configured"])
         self.assertEqual(set(s["rss_feeds"]), {"en", "hi", "mr", "te"})
 
 
@@ -558,7 +493,7 @@ class TestEvidenceApi(unittest.TestCase):
         self.assertEqual(out["by_source_type"], {"live": 2, "user": 1})
         self.assertEqual(out["documents"][0]["used_by"], [{"id": "clm-1"}])
         self.assertEqual(out["documents"][2]["used_by"], [])
-        self.assertIn("newsapi", out["sources"])
+        self.assertIn("factcheck_api", out["sources"])
 
     CLAIM = {"id": "clm-1", "claim": "Rahul Gandhi AI video", "original_text": HI_CLAIM, "language": "hi",
              "category": "elections_civic", "url": "https://origin.test/p", "narrative_status": "no_evidence"}

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NO_EVIDENCE_FILTERS,
-  describeNewsApi,
   describeRefresh,
   domainTally,
   formatWhen,
@@ -87,14 +86,6 @@ test('category tally counts live documents separately', () => {
   assert.deepEqual(t.get('public_health'), { total: 3, live: 1 });
   assert.deepEqual(t.get('elections_civic'), { total: 1, live: 1 });
   assert.equal(t.get('geopolitics'), undefined);
-});
-
-test('NewsAPI quota is described in plain words', () => {
-  const base = { enabled: true, rss_feeds: {}, factcheck_api: { configured: false } };
-  assert.equal(describeNewsApi(undefined), 'NewsAPI: no key');
-  assert.equal(describeNewsApi({ ...base, newsapi: { configured: false, used_today: 0, daily_budget: 20, blocked: false } }), 'NewsAPI: no key');
-  assert.equal(describeNewsApi({ ...base, newsapi: { configured: true, used_today: 3, daily_budget: 20, blocked: false } }), 'NewsAPI: 3/20 requests used today');
-  assert.equal(describeNewsApi({ ...base, newsapi: { configured: true, used_today: 3, daily_budget: 20, blocked: true } }), 'NewsAPI: limit reached for today');
 });
 
 test('dates: bad or missing input gives an empty string', () => {
