@@ -414,6 +414,7 @@ async function backendJson(url: string, init?: RequestInit): Promise<any> {
   if (!r.ok) {
     const err = new Error(`backend ${r.status}: ${text.slice(0, 200)}`);
     (err as any).status = r.status;
+    (err as any).body = text;
     throw err;
   }
   return body;
@@ -531,17 +532,39 @@ async function startServer() {
 
   // ── Run the real multi-agent pipeline on one claim ─────────
   app.post('/api/pipeline/run', async (req, res) => {
-    const { claimText, platform = 'manual', category = 'other' } = req.body || {};
-    if (!claimText || typeof claimText !== 'string') {
-      res.status(400).json({ error: 'Claim text is required' });
+    const {
+      claimText = '',
+      platform = 'manual',
+      category = 'other',
+      url: postUrl = '',
+      author = '',
+      postedAt = '',
+    } = req.body || {};
+    const text = typeof claimText === 'string' ? claimText.trim() : '';
+    const link = typeof postUrl === 'string' ? postUrl.trim() : '';
+    if (!text && !link) {
+      res.status(400).json({ error: 'Enter the claim text, or a link to the post.' });
       return;
     }
     try {
-      const url = `${BACKEND_URL}/api/ingest?text=${encodeURIComponent(claimText)}&source=${encodeURIComponent(
-        platform,
-      )}`;
-      const data = await backendJson(url, { method: 'POST' });
+      const qs = new URLSearchParams({ text, source: String(platform) });
+      if (link) qs.set('url', link);
+      if (typeof author === 'string' && author.trim()) qs.set('author', author.trim());
+      if (typeof postedAt === 'string' && postedAt.trim()) qs.set('published_at', postedAt.trim());
+      const data = await backendJson(`${BACKEND_URL}/api/ingest?${qs.toString()}`, { method: 'POST' });
       const pr = data.pipeline_result || {};
+      // The Claim Detector can decide a post is not worth tracking (ordinary news, a
+      // low-stakes statement). Nothing is stored then, so say so instead of showing a card.
+      if (pr.detection_status === 'dropped') {
+        res.json({
+          success: true,
+          dropped: true,
+          reason: pr.detection_drop_reason || '',
+          rationale: pr.detection_rationale || '',
+          link: data.link ?? null,
+        });
+        return;
+      }
       const record = {
         id: data.claim_id,
         claim: pr.claim,
@@ -570,15 +593,27 @@ async function startServer() {
         const stored = await backendJson(`${BACKEND_URL}/api/claims?limit=300`);
         const hit = (stored.claims || []).find((c: any) => c.id === data.claim_id);
         if (hit) {
-          res.json({ success: true, incident: toIncident(hit) });
+          res.json({ success: true, incident: toIncident(hit), link: data.link ?? null });
           return;
         }
       } catch {
         /* fall through to the inline record */
       }
-      res.json({ success: true, incident: toIncident(record) });
+      res.json({ success: true, incident: toIncident(record), link: data.link ?? null });
     } catch (err) {
       console.error('POST /api/pipeline/run →', err);
+      // A 422 carries a sentence meant for the person (bad link, unreadable time...).
+      if ((err as any)?.status === 422) {
+        let message = 'The claim could not be processed.';
+        try {
+          const parsed = JSON.parse(String((err as any).body || '{}'));
+          if (typeof parsed.detail === 'string') message = parsed.detail;
+        } catch {
+          /* keep the generic sentence */
+        }
+        res.status(422).json({ error: message });
+        return;
+      }
       res.status(502).json({ error: 'Backend pipeline unavailable', detail: String(err) });
     }
   });

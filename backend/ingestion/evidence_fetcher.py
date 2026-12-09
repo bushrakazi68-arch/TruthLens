@@ -281,18 +281,41 @@ def parse_factcheck_response(payload: dict, language: str) -> list[dict]:
     return out
 
 
+_URL = re.compile(r"https?://\S+|www\.\S+", re.I)
+_TAG = re.compile(r"[#@]\w+", re.UNICODE)
+
+
+def search_text(text: str, limit: int = 120) -> str:
+    """
+    A post as a search query: no links, #hashtags or @mentions, cut at a word.
+
+    Google Fact Check answers nothing at all for "...पहाड़ा भी नहीं आता #rahulgandhi #modi"
+    but four fact-checks for the same sentence without the tags.
+    """
+    t = _TAG.sub(" ", _URL.sub(" ", text or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    return cut.rsplit(" ", 1)[0] if " " in cut else cut
+
+
 def factcheck_api_candidates(claim: str, original: str, language: str) -> list[dict]:
     """Published fact-checks for the claim, searched in English and in its own language."""
     key = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
     if not key:
         return []
-    searches = [(claim, "en")]
+    searches = [(search_text(claim), "en")]
     if language != "en" and original.strip():
-        searches.append((original.strip()[:200], language))
+        searches.append((search_text(original), language))
     out = []
     for query, lang in searches:
+        if not query:
+            continue
+        # No age limit: the best-known fact-checks of a health myth or an old rumour are often
+        # months old, and a 90-day window hid them.
         url = "https://factchecktools.googleapis.com/v1alpha1/claims:search?" + urllib.parse.urlencode(
-            {"query": query[:200], "languageCode": lang, "pageSize": 5, "maxAgeDays": 90, "key": key}
+            {"query": query, "languageCode": lang, "pageSize": 5, "key": key}
         )
         try:
             with urllib.request.urlopen(url, timeout=12) as resp:
@@ -328,7 +351,17 @@ def _dedupe(ranked: list[dict]) -> list[dict]:
     return out
 
 
+# Google's own search already matched these to the claim, so word overlap is only
+# a sanity check for them. It has to be lenient: the claim is an English
+# paraphrase made by the detector ("number two" for a Hindi "2 का पहाड़ा"), and
+# the fact-check may use quite different words. The drafter makes the final call.
+API_MIN_COVERAGE = 0.15
+API_MIN_SHARED = 2
+
+
 def _passes(c: dict) -> bool:
+    if c.get("origin") == "factcheck_api":
+        return len(c["shared"]) >= API_MIN_SHARED and c["coverage"] >= API_MIN_COVERAGE
     floor = MIN_COVERAGE_FACT_CHECK
     needed = 2 if c.get("query_size", 0) <= 4 else MIN_SHARED
     return len(c["shared"]) >= needed and c["coverage"] >= floor

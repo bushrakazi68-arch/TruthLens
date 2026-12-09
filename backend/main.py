@@ -35,6 +35,7 @@ from storage.vector_store import (
     add_document, list_documents, count_documents, classify_domain, SOURCE_USER,
 )
 from ingestion import evidence_fetcher
+from ingestion.link_probe import probe_link, to_iso
 from language import detect_language
 from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
@@ -130,22 +131,60 @@ def _graph_input(post: dict) -> dict:
         "published_at": post.get("published_at", ""),
         "suspicion_score": float(post.get("suspicion_score", 0.0)),
         "language": post.get("language", ""),
+        "find_sightings": bool(post.get("find_sightings", False)),
     }
 
 
 # ─── Manual single post ingest ───────────────────────────────
 @app.post("/api/ingest")
-def ingest_single_post(text: str, source: str = "manual"):
+def ingest_single_post(text: str = "", source: str = "manual", url: str = "", author: str = "",
+                       published_at: str = ""):
     """
     Manually submit a single post into the pipeline.
     Runs the real multi-agent graph and persists the result in Neo4j.
+
+    `url` is the link to the post. With it the Origin Tracer knows the platform,
+    the account or outlet and (when the page says) the time, and the text can be
+    left empty: the page's title and description are used. The web is also
+    searched for other places that carried the claim, so the chain has an
+    earliest sighting to point at.
     """
-    post = fetch_single_post(text, source=source)
+    text = (text or "").strip()
+    link = None
+    posted = ""
+    if published_at.strip():
+        posted = to_iso(published_at)
+        if not posted:
+            raise HTTPException(status_code=422, detail="The posting time was not understood. "
+                                "Use a date and time such as 2026-12-08 14:30.")
+    if url.strip():
+        link = probe_link(url)
+        if not link.platform or "private or internal" in link.error:
+            raise HTTPException(status_code=422, detail=link.error or "That link cannot be used.")
+        if not text:
+            text = link.text
+    if not text:
+        detail = "Enter the claim text, or a link to the post."
+        if link and link.error:
+            detail = f"{link.error}. Paste the post's text instead."
+        raise HTTPException(status_code=422, detail=detail)
+
+    if link:
+        # The link says where it is; the person's "label as source" is only a fallback.
+        post = fetch_single_post(text, source=link.platform, url=link.url,
+                                 author=author.strip() or link.author,
+                                 published_at=posted or link.published_at)
+        post["source"] = link.site_name or link.platform
+    else:
+        post = fetch_single_post(text, source=source, author=author.strip(), published_at=posted)
+    post["find_sightings"] = True
+
     result = misinformation_graph.invoke(_graph_input(post))
     claim_text = result.get("claim") or post["text"]
     return {
         "claim_id": _claim_id(claim_text),
         "post": post,
+        "link": link.as_dict() if link else None,
         "pipeline_result": result
     }
 

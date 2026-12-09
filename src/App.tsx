@@ -9,7 +9,8 @@ import { SpreadIntelligencePage } from './pages/SpreadIntelligencePage';
 import { EvidenceReviewPage } from './pages/EvidenceReviewPage';
 import { EMPTY_EVIDENCE_STORE, EvidenceRefreshResult, EvidenceStore } from './lib/evidence';
 import { CounterNarrativePage } from './pages/CounterNarrativePage';
-import { IngestModal } from './components/IngestModal';
+import { IngestModal, IngestPayload } from './components/IngestModal';
+import { describeTrace } from './lib/ingestLink';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { 
   IncidentClaim, 
@@ -343,29 +344,46 @@ function MisinformationContainmentApp() {
   };
 
   // Handle Submit Custom Claim
-  const handleSubmitClaim = async (claimText: string, platform: Platform, category: string) => {
+  // Returns null on success, or a sentence for the modal to show.
+  const handleSubmitClaim = async (payload: IngestPayload): Promise<string | null> => {
     setIsProcessing(true);
     try {
       const response = await fetch('/api/pipeline/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ claimText, platform, category }),
+        body: JSON.stringify(payload),
       });
 
-      if (!response.ok) throw new Error('Pipeline request failed');
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        // 400/422 carry a sentence written for the person (bad link, unreadable time...).
+        if (response.status === 400 || response.status === 422) {
+          return typeof data.error === 'string' ? data.error : 'The claim could not be processed.';
+        }
+        throw new Error('Pipeline request failed');
+      }
+
+      if (data.dropped) {
+        const why = [data.reason, data.rationale].filter(Boolean).join(' - ');
+        return (
+          'The Claim Detector did not keep this: it reads as ordinary news or a low-stakes statement, ' +
+          `not as misinformation worth tracking, so nothing was stored${why ? ` (${why})` : ''}.`
+        );
+      }
 
       if (data.incident) {
-        setIncidents((prev) => [data.incident, ...prev]);
+        setIncidents((prev) => [data.incident, ...prev.filter((i) => i.id !== data.incident.id)]);
         setCurrentIncidentId(data.incident.id);
         setActivePage('live_claims');
         setActiveStageScrub('hitl_gate');
         setIsIngestModalOpen(false);
-        showToast(`New claim ingested and processed through 90s Multi-Agent Pipeline!`, 'success');
+        showToast(`Claim processed. ${describeTrace(data.incident.origin)}`, 'success');
       }
+      return null;
     } catch (err) {
       console.warn('Pipeline request failed:', err);
       showToast('Pipeline unavailable - the claim was not processed.', 'info');
+      return 'The pipeline could not be reached, so the claim was not processed. Try again in a moment.';
     } finally {
       setIsProcessing(false);
     }

@@ -267,7 +267,7 @@ export const EvidenceReviewPage = ({
   };
 
   const findEvidence = async (id: string) => {
-    setFinding((m) => ({ ...m, [id]: 'Searching fact-check and news sources…' }));
+    setFinding((m) => ({ ...m, [id]: 'Searching fact-checker sources…' }));
     const result = await onRefreshClaimEvidence(id);
     setFinding((m) => ({
       ...m,
@@ -625,15 +625,19 @@ export const EvidenceReviewPage = ({
                           >
                             Open full analysis
                           </button>
-                          {!srcCount && (
-                            <button
-                              onClick={() => findEvidence(inc.id)}
-                              disabled={finding[inc.id]?.startsWith('Searching')}
-                              className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-950 border border-cyan-700 text-cyan-200 disabled:opacity-60"
-                            >
-                              Find live evidence
-                            </button>
-                          )}
+                          {/* Always offered: a claim that already has sources can still be
+                              re-searched, e.g. when a fact-check was published after it was analysed. */}
+                          <button
+                            onClick={() => findEvidence(inc.id)}
+                            disabled={finding[inc.id]?.startsWith('Searching')}
+                            className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-950 border border-cyan-700 text-cyan-200 disabled:opacity-60"
+                          >
+                            {finding[inc.id]?.startsWith('Searching')
+                              ? 'Searching…'
+                              : srcCount
+                                ? 'Refresh live evidence'
+                                : 'Find live evidence'}
+                          </button>
                         </div>
                         {finding[inc.id] && (
                           <p className="text-xs text-slate-400 mt-2" aria-live="polite">

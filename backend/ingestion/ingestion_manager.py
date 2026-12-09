@@ -481,7 +481,8 @@ _KNOWN_PLATFORMS = {"newsapi", "news", "youtube", "rss", "x", "twitter",
                     "telegram", "reddit", "tiktok", "whatsapp"}
 
 
-def fetch_single_post(text: str, source: str = "manual") -> dict:
+def fetch_single_post(text: str, source: str = "manual", *, url: str = "", author: str = "",
+                      published_at: str = "") -> dict:
     """
     Package a single manually submitted post for the pipeline.
     Used by the /api/ingest endpoint.
@@ -496,8 +497,9 @@ def fetch_single_post(text: str, source: str = "manual") -> dict:
         "text": cleaned,
         "source": source,
         "platform": platform,
-        "url": "",
-        "author": "manual_submission",
+        "url": url,
+        "author": author or ("" if url else "manual_submission"),
+        "published_at": published_at,
         "language": detect_language(cleaned),
         "ingested_at": datetime.utcnow().isoformat()
     }

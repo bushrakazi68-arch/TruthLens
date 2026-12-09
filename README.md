@@ -256,6 +256,11 @@ were set empirically, not assumed.
 | `EVIDENCE_PER_CLAIM` | `3` | Live evidence documents offered to the drafter per claim |
 | `GOOGLE_FACT_CHECK_API_KEY` | _(unset)_ | Optional. Adds Google's fact-check search (all four languages). Needs a key from a Google Cloud project with the **Fact Check Tools API** enabled; the YouTube or Gemini key will not work |
 | `EVIDENCE_MIN_COVERAGE_FACT_CHECK` | `0.35` | How much of a claim's wording a fact-check must cover to be offered to the drafter. Lower = more candidates, more noise |
+| `SIGHTING_SEARCH` | `1` | Manually injected claims are searched for online (news feeds, YouTube, GDELT, NewsAPI) so the Origin Tracer can report the earliest sighting. `0` turns the search off |
+| `SIGHTING_DAYS` | `30` | How far back the sighting search looks |
+| `SIGHTING_TIMEOUT_S` | `20` | Time budget for the sighting search; sources that are slow or rate-limited are skipped |
+| `SIGHTING_MAX` | `8` | Most sightings recorded per claim |
+| `SIGHTING_MIN_COVERAGE` | `0.45` | How much of the claim's wording a headline must cover to count as a sighting |
 | `MAX_POST_AGE_DAYS` | `7` | How old a post may be and still count as live. YouTube is asked for newest-first inside this window, NewsAPI gets a matching `from` date, and every source is age-checked before analysis (undated posts are kept). `0` turns it off |
 | `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
 | `PULL_MAX_TRIES_PER_LANGUAGE` | `10` | Most posts analysed for one language (so at most 40 per pull, about 7 minutes). A language whose posts are mostly ordinary news ends with fewer than 5 claims instead of running on |
@@ -274,7 +279,7 @@ On the calibration set, true paraphrases measured 0.13–0.65 apart and genuinel
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Liveness check |
-| `POST` | `/api/ingest` | Submit a single post |
+| `POST` | `/api/ingest` | Submit a single post. Optional `url` (a link to where the claim appeared), `author` and `published_at`: with a link only, the page is read (title, text, author, time) and the claim is taken from it; private or local addresses are refused. Every injected claim is also searched for online to find its earliest sighting, and runs the full pipeline including live evidence |
 | `POST` | `/api/ingest/bulk` | Fetch from all live sources and run the pipeline (blocks until finished) |
 | `POST` | `/api/ingest/bulk/background` | Start a live pull as a background job and return at once (what the **Pull live** button uses). Optional `per_language` sets the per-language target; `max_total` runs a fixed batch instead |
 | `GET` | `/api/ingest/status` | Progress of the current or latest background pull |

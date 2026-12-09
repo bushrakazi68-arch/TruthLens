@@ -195,6 +195,47 @@ class TestFactCheckApi(unittest.TestCase):
             self.assertEqual(ef.factcheck_api_candidates("c", "", "en"), [])
 
 
+class TestFactCheckQueries(unittest.TestCase):
+    def test_TC376_a_post_becomes_a_clean_search_query(self):
+        raw = "मोदी जी को दो का पहाड़ा भी नहीं आता #rahulgandhi #modi @someone https://t.co/abc  www.x.com/y"
+        self.assertEqual(ef.search_text(raw), "मोदी जी को दो का पहाड़ा भी नहीं आता")
+        self.assertEqual(ef.search_text(""), "")
+        self.assertEqual(ef.search_text("#only #tags"), "")
+
+    def test_TC377_a_long_post_is_cut_at_a_word_not_in_the_middle_of_one(self):
+        out = ef.search_text("word " * 100, limit=22)
+        self.assertLessEqual(len(out), 22)
+        self.assertTrue(out.endswith("word") and "wor " not in out)
+        self.assertEqual(ef.search_text("x" * 300, limit=50), "x" * 50)        # no space to cut at
+
+    def test_TC378_queries_sent_to_google_carry_no_hashtags_and_no_age_limit(self):
+        import io, json
+        def reply(*_a, **_k):
+            opened = mock.MagicMock()
+            opened.__enter__.return_value = io.BytesIO(json.dumps({"claims": []}).encode())
+            return opened
+        with mock.patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": "k"}),              mock.patch.object(ef.urllib.request, "urlopen", side_effect=reply) as call:
+            ef.factcheck_api_candidates("Modi video #viral", "मोदी पहाड़ा #rahulgandhi", "hi")
+        urls = [c.args[0] for c in call.call_args_list]
+        self.assertEqual(len(urls), 2)
+        for u in urls:
+            self.assertNotIn("%23", u)                       # '#'
+            self.assertNotIn("maxAgeDays", u)
+        self.assertIn("query=Modi+video", urls[0])
+
+    def test_TC379_a_google_result_needs_only_a_little_word_overlap_but_other_sources_still_need_more(self):
+        # The detector wrote "number two" for a Hindi "2 times table", so the English fact-check shares
+        # only two words with the claim. Google matched it; the drafter has the final say.
+        text = "Factly: Video Of Rahul Gandhi Asking Modi To Recite Two's Table Is AI Manipulated"
+        claim = "Modi cannot count past the number two and has no idea about arithmetic or school lessons"
+        api = cand(text, language="en", origin="factcheck_api")
+        rss = cand(text, language="en", origin="rss")
+        self.assertEqual(len(ef.select_evidence(claim, "", [api])), 1)
+        self.assertEqual(len(ef.select_evidence(claim, "", [rss])), 0)
+        unrelated = cand("Snopes: Does hot water cure cancer? No.", language="en", origin="factcheck_api")
+        self.assertEqual(ef.select_evidence(claim, "", [unrelated]), [])
+
+
 class TestGather(unittest.TestCase):
     def _sources(self, rss=None, fc=None):
         return mock.patch.multiple(

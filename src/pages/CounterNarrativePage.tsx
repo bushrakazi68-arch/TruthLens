@@ -9,6 +9,7 @@ const ACTION_LABEL: Record<string, string> = {
   claim_detected: 'Claim detected',
   claim_merged: 'Duplicate wording merged',
   claim_dropped: 'Claim dropped',
+  sightings_searched: 'Searched for other posts of this claim',
   origin_traced: 'Origin traced',
   spread_predicted: 'Spread predicted',
   narrative_drafted: 'Counter-narrative drafted',
@@ -26,6 +27,7 @@ const AGENT_FOR: Record<string, string> = {
   claim_detected: 'Claim Detector',
   claim_merged: 'Claim Detector',
   claim_dropped: 'Claim Detector',
+  sightings_searched: 'Origin Tracer',
   origin_traced: 'Origin Tracer',
   spread_predicted: 'Spread Predictor',
   narrative_drafted: 'Narrative Drafter',
@@ -276,7 +278,7 @@ export const CounterNarrativePage = ({
             type="button"
             disabled={findState.busy}
             onClick={async () => {
-              setFindState({ busy: true, message: 'Searching fact-check and news sources…' });
+              setFindState({ busy: true, message: 'Searching fact-checker sources…' });
               const result = await onRefreshClaimEvidence(currentIncident.id);
               setFindState({
                 busy: false,

@@ -24,6 +24,7 @@ from agents.origin_tracer import trace_origin
 from agents.spread_predictor import predict_spread
 from agents.narrative_drafter import draft_narrative
 from ingestion.evidence_fetcher import gather_live_evidence, store_live_evidence
+from ingestion.sightings import find_sightings
 
 
 class MisinformationState(TypedDict, total=False):
@@ -37,6 +38,9 @@ class MisinformationState(TypedDict, total=False):
     published_at: str
     suspicion_score: float
     language: str         # language the post was written in: en / hi / mr / te
+    # Set for a claim a person typed in: it arrives from one place at most, so the
+    # web is searched for other places that carried it (see ingestion/sightings.py).
+    find_sightings: bool
     claim: str
     detection_confidence: float
     severity: int
@@ -199,6 +203,31 @@ def review_node(state: MisinformationState):
     return {"narrative_status": state.get("narrative_status", "awaiting_human_review")}
 
 def trace_node(state: MisinformationState):
+    # None = no search was made (a pulled post already carries its own outlets);
+    # a list, possibly empty = the web was searched.
+    sightings: "list | None" = None
+    if state.get("find_sightings"):
+        # Isolated like the evidence step: a search that fails or finds nothing
+        # leaves the origin built from the post's own link alone.
+        try:
+            found = find_sightings(
+                state["claim"],
+                state.get("text", ""),
+                state.get("language") or "en",
+                exclude_urls={state.get("url", "")},
+            )
+            sightings = found.items
+            by_src = ", ".join(f"{n} via {v}" for v, n in sorted(found.counts.items())) or "none"
+            create_audit_event(
+                state["claim"],
+                "sightings_searched",
+                f"Searched {', '.join(found.searched) or 'no source'} for other posts carrying this claim: "
+                f"{len(sightings)} found ({by_src}) in {found.elapsed_s}s"
+                + (f"; {len(found.errors)} source(s) unavailable" if found.errors else ""),
+            )
+        except Exception as e:
+            print(f"[sightings] search failed for '{state['claim'][:50]}': {e}")
+
     result = trace_origin(
         state["claim"],
         platform=state.get("platform", ""),
@@ -206,6 +235,7 @@ def trace_node(state: MisinformationState):
         author=state.get("author", ""),
         published_at=state.get("published_at", ""),
         source_name=state.get("post_source", ""),
+        sightings=sightings,
     )
 
     upsert_claim(state["claim"], {

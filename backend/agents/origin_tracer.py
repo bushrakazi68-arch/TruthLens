@@ -15,6 +15,7 @@ claim arrives with no source metadata (e.g. a manual /api/ingest submission).
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -22,6 +23,7 @@ from dotenv import load_dotenv
 from llm import complete
 
 from graph.neo4j_client import driver
+from ingestion.link_probe import to_iso
 from text_utils import normalize_text
 
 load_dotenv()
@@ -94,9 +96,19 @@ def _load_outlets(claim: str) -> list[dict]:
         )
         outlets = [dict(record) for record in result]
 
-    # Earliest first; blank timestamps sort to the end.
-    outlets.sort(key=lambda o: (o["timestamp"] == "", o["timestamp"]))
+    # Earliest first; blank or unreadable timestamps sort to the end. Compared as
+    # real times, not strings: feeds write dates in different formats, and as text
+    # "Tue, 09 Dec 2026" would sort after "2026-12-08".
+    for o in outlets:
+        o["timestamp"] = _when(o["timestamp"]) or o["timestamp"]
+    outlets.sort(key=lambda o: (_when(o["timestamp"]) is None, _when(o["timestamp"]) or ""))
     return outlets
+
+
+def _when(value) -> "str | None":
+    """Normalised UTC time (sortable text) or None."""
+    iso = to_iso(value)
+    return iso or None
 
 
 def _claim_exists(claim: str) -> bool:
@@ -107,21 +119,26 @@ def _claim_exists(claim: str) -> bool:
     return record is not None
 
 
-def _summarize(claim: str, origin: str, first_seen: str, timeline: list[dict]) -> str:
+def _summarize(claim: str, origin: str, first_seen: str, timeline: list[dict], searched: bool = False) -> str:
     """Short LLM narrative of the origin. Templated fallback if Groq fails."""
     when = f" ({first_seen})" if first_seen and first_seen != "unknown" else ""
     fallback = (
-        f'This claim was first ingested from "{origin}"{when}'
-        + f", and has since been seen across {len(timeline)} source(s)."
+        f'The earliest sighting found of this claim is on "{origin}"{when}'
+        + f"; it was seen across {len(timeline)} source(s) in total."
     )
 
     # Only one outlet on record — nothing to narrate, skip the LLM call.
     if len(timeline) < 2:
-        return normalize_text(
-            f'Only one source on record: "{origin}"{when}. '
-            "No amplification path is visible yet — re-run ingestion to pick up "
-            "other outlets carrying the same claim."
+        # Only claim "nothing else was found" when the web was actually searched for this
+        # claim; a pulled post is traced from the feeds it arrived in and nothing more.
+        tail = (
+            "No other sighting of this claim was found in the sources searched, so no "
+            "amplification path is visible yet."
+            if searched
+            else "No amplification path is visible yet - re-run ingestion to pick up other "
+            "outlets carrying the same claim."
         )
+        return normalize_text(f'Only one source on record: "{origin}"{when}. {tail}')
 
     chain = "\n".join(
         f"- {o['outlet']} [{o['platform']}] {o['timestamp'] or 'no timestamp'}"
@@ -137,9 +154,11 @@ CLAIM:
 SOURCES THAT CARRIED THIS CLAIM (earliest first):
 {chain}
 
-In 2-3 sentences, state where this claim appears to have originated, when it
-was first seen, and how it spread across the listed outlets. Use ONLY the data
-above. Do not speculate about motives or invent outlets. Plain text only.
+In 2-3 sentences, state where the EARLIEST SIGHTING FOUND of this claim is, when,
+and how it then appears across the listed outlets. These are only the places that
+could be searched, so say "earliest sighting found" rather than claiming that is
+the true origin. Use ONLY the data above. Do not speculate about motives or
+invent outlets. Plain text only.
 """
 
     text = complete(prompt).strip()
@@ -154,9 +173,13 @@ def trace_origin(
     author: str = "",
     published_at: str = "",
     source_name: str = "",
+    sightings: "list[dict] | None" = None,
 ) -> OriginResult:
     """
     Record where this claim was just seen, then trace its earliest known source.
+
+    `sightings` are other places found to carry the same claim (outlet, platform,
+    url, published_at), e.g. from a web search for a claim a person injected.
     """
 
     key, name = _outlet_identity(platform, url, author, source_name)
@@ -167,6 +190,13 @@ def trace_origin(
     if url.strip() and platform not in ("", "manual"):
         try:
             _record_sighting(claim, key, name, platform, url, published_at)
+        except Exception as e:  # pragma: no cover - defensive
+            print(f"Origin sighting write error: {e}")
+
+    for s in sightings or []:
+        try:
+            _record_sighting(claim, s["url"], s.get("outlet") or "unknown source", s.get("platform") or "news",
+                             s["url"], to_iso(s.get("published_at")))
         except Exception as e:  # pragma: no cover - defensive
             print(f"Origin sighting write error: {e}")
 
@@ -184,7 +214,7 @@ def trace_origin(
             + min(0.3, 0.1 * (outlet_count - 1)),
             2,
         )
-        summary = _summarize(claim, earliest["outlet"], first_seen, outlets)
+        summary = _summarize(claim, earliest["outlet"], first_seen, outlets, searched=sightings is not None)
 
         return OriginResult(
             source=earliest["outlet"],
@@ -194,6 +224,17 @@ def trace_origin(
             outlet_count=outlet_count,
             timeline=outlets,
             summary=summary,
+        )
+
+    if sightings is not None:
+        # The web was searched and nothing carried this claim. (The claim's own node always
+        # exists by now, so "seen before" would be wrong here.)
+        return OriginResult(
+            source="unknown",
+            confidence=0.0,
+            status="not_found",
+            summary="No post carrying this claim was found in the sources searched (news feeds, "
+            "YouTube and, when available, GDELT and NewsAPI). Add a link to the post to trace it.",
         )
 
     # No provenance edges — fall back to a simple existence check.

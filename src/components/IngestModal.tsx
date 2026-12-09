@@ -10,11 +10,23 @@ import {
   Globe
 } from 'lucide-react';
 import { Platform, INGESTION_SOURCES } from '../types';
+import { detectLink, localToIso, canSubmit } from '../lib/ingestLink';
+
+/** What the form sends. Everything but the first three is optional. */
+export interface IngestPayload {
+  claimText: string;
+  platform: Platform;
+  category: string;
+  url?: string;
+  author?: string;
+  postedAt?: string;
+}
 
 interface IngestModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmitClaim: (claimText: string, platform: Platform, category: string) => Promise<void>;
+  /** Resolves to null on success, or a sentence to show the person when it failed. */
+  onSubmitClaim: (payload: IngestPayload) => Promise<string | null>;
   isProcessing: boolean;
 }
 
@@ -54,19 +66,44 @@ export const IngestModal: React.FC<IngestModalProps> = ({
   const [claimText, setClaimText] = useState('');
   const [platform, setPlatform] = useState<Platform>('newsapi');
   const [category, setCategory] = useState('elections_civic');
+  const [link, setLink] = useState('');
+  const [author, setAuthor] = useState('');
+  const [postedAt, setPostedAt] = useState('');
+  const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
+  const detected = detectLink(link);
+  const linkTyped = link.trim().length > 0;
+  const ready = canSubmit(claimText, link) && !isProcessing;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!claimText.trim()) return;
-    await onSubmitClaim(claimText.trim(), platform, category);
+    if (!canSubmit(claimText, link)) return;
+    setError('');
+    const problem = await onSubmitClaim({
+      claimText: claimText.trim(),
+      platform,
+      category,
+      url: detected?.url,
+      author: author.trim() || undefined,
+      postedAt: localToIso(postedAt) || undefined,
+    });
+    if (problem) setError(problem);
+    else {
+      setClaimText('');
+      setLink('');
+      setAuthor('');
+      setPostedAt('');
+    }
   };
 
   const handleSelectPreset = (preset: typeof PRESET_CLAIMS[0]) => {
     setClaimText(preset.text);
     setPlatform(preset.platform);
     setCategory(preset.category);
+    setLink('');
+    setError('');
   };
 
   return (
@@ -88,6 +125,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           </div>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
@@ -119,24 +157,80 @@ export const IngestModal: React.FC<IngestModalProps> = ({
         </div>
 
         <div className="rounded-md border border-slate-700 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
-          A hand-typed claim has no source URL, so the Origin Tracer cannot build a
-          provenance chain for it — it will show <span className="font-mono">no outlet recorded</span>.
-          The source label and category below are hints; the Claim Detector classifies
-          the category itself from the text.
+          <b className="text-cyan-300">Add the link to the post if you have it.</b> TruthLens reads the
+          platform, the account or outlet and the posting time from it, then searches news feeds, YouTube
+          and the open web for other posts carrying the same claim and names the <i>earliest sighting it
+          can find</i> (a search can miss posts, so this is not proof of the true origin). Without a link
+          it still searches by the text. The category is classified by the Claim Detector itself.
         </div>
 
         {/* Custom Input Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="ingest-link" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+              Link to the post (recommended):
+            </label>
+            <input
+              id="ingest-link"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              placeholder="https://…  YouTube, X, Telegram, Reddit, Instagram, a news article…"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              aria-invalid={linkTyped && !detected}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+            />
+            {linkTyped && (
+              <p className={`text-[11px] mt-1 ${detected ? 'text-emerald-400' : 'text-rose-400'}`} aria-live="polite">
+                {detected
+                  ? `Detected: ${detected.label} · ${detected.host}. The account and time are read from the page.`
+                  : 'That does not look like a web link. It should look like https://example.com/page'}
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
-                Label as source:
+              <label htmlFor="ingest-author" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+                Posted by (optional):
+              </label>
+              <input
+                id="ingest-author"
+                type="text"
+                placeholder="account, channel or outlet"
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="ingest-posted" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+                Posted at (optional):
+              </label>
+              <input
+                id="ingest-posted"
+                type="datetime-local"
+                value={postedAt}
+                onChange={(e) => setPostedAt(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="ingest-source" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+                {detected ? 'Source (from the link):' : 'Label as source:'}
               </label>
               <select
-                value={platform}
+                id="ingest-source"
+                value={detected ? 'link' : platform}
+                disabled={Boolean(detected)}
                 onChange={(e) => setPlatform(e.target.value as Platform)}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500 disabled:opacity-60"
               >
+                {detected && <option value="link">{detected.label}</option>}
                 <optgroup label="Live sources">
                   {INGESTION_SOURCES.filter((s) => s.status === 'live').map((s) => (
                     <option key={s.id} value={s.id}>{s.label}</option>
@@ -169,12 +263,15 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           </div>
 
           <div>
-            <label className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
-              Raw Post / Article / Transcript Text:
+            <label htmlFor="ingest-text" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+              {detected
+                ? "Post / article text (optional - the page's title and description are used if empty):"
+                : 'Raw Post / Article / Transcript Text:'}
             </label>
             <textarea
+              id="ingest-text"
               rows={4}
-              required
+              required={!detected}
               placeholder="Paste a news headline, YouTube description, RSS item, or viral post..."
               value={claimText}
               onChange={(e) => setClaimText(e.target.value)}
@@ -182,10 +279,16 @@ export const IngestModal: React.FC<IngestModalProps> = ({
             />
           </div>
 
+          {error && (
+            <div role="alert" className="rounded-md border border-rose-800 bg-rose-950/50 p-2.5 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+
           <div className="pt-2 flex items-center justify-between">
             <div className="flex items-center space-x-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
               <Zap className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-              <span>Typical run: 2-10s (longer if the LLM is rate-limited)</span>
+              <span>Typical run: 10-40s with the web search (longer if the LLM is rate-limited)</span>
             </div>
 
             <div className="flex items-center space-x-2">
@@ -199,7 +302,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
 
               <button
                 type="submit"
-                disabled={isProcessing || !claimText.trim()}
+                disabled={!ready}
                 className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center space-x-2 transition-all shadow-lg shadow-cyan-950 disabled:opacity-50"
               >
                 {isProcessing ? (
