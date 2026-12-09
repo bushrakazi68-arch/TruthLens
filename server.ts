@@ -580,6 +580,16 @@ async function startServer() {
     }
   });
 
+  // ── Diagnostics for the latest pull: where the time went, and why posts were dropped ─
+  app.get('/api/ingest/report', async (_req, res) => {
+    try {
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/report`));
+    } catch (err) {
+      console.error('GET /api/ingest/report →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
   // ── Publish an approved counter-narrative ─────────────────
   //    Records the release decision in Neo4j. Nothing is transmitted to any
   //    external or government body - that channel is deliberately not wired.
