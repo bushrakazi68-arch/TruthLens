@@ -76,8 +76,7 @@ def demo_fallback() -> bool:
         ("hindi", "सरकार ने छिपाया सच: गर्म पानी पीने से कैंसर ठीक हो जाता है, शेयर करें"),
     ]
     ok = True
-    print("
-Demo: Groq paused, Gemini answering")
+    print("Demo: Groq paused, Gemini answering")
     for name, text in samples:
         started = time.time()
         try:
