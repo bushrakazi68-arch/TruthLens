@@ -179,6 +179,10 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
   the stored claims from a small share of the candidates. That bonus changes the order only; the
   suspicion score (an input to the spread predictor) is untouched. NewsAPI does not support Hindi,
   Marathi or Telugu, so those come from RSS.
+- **Pull diagnostics.** `GET /api/ingest/report` shows, for the latest pull, the average seconds per post
+  split into Groq, rate-limit waiting and everything else (Neo4j, vector search, CPU), the average per
+  pipeline step, a count of drop reasons, and the latest rejected posts with the reason for each. The same
+  numbers are in `/api/ingest/status` (`timing`, `drop_reasons`) and, one line per post, in the server log.
 - **Rate limits are not verdicts.** If Groq returns nothing (rate limit or outage) the post is neither
   counted as dropped nor remembered, so a later pull can retry it; after 3 such posts in a row the pull
   stops with "AI service rate-limited" instead of using up the candidate pool.

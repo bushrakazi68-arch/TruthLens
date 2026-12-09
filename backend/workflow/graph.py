@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 
 from graph.neo4j_client import (
     create_claim_node,
@@ -66,6 +67,11 @@ class MisinformationState(TypedDict, total=False):
     narrative_confidence: float
     narrative_status: str
     rag_sources: str
+    # Why the detector rejected the post (only set when it did), and how long
+    # each node took, in seconds. Read by the pull's diagnostics.
+    detection_drop_code: str
+    detection_drop_reason: str
+    timings: dict
 
 
 def detect_node(state: MisinformationState):
@@ -145,7 +151,7 @@ def detect_node(state: MisinformationState):
     create_audit_event(
         result.claim,
         "claim_dropped",
-        "Claim was dropped because confidence was below 0.6"
+        f"Claim was dropped: {result.drop_reason or 'rejected by the detector'}"
     )
 
     return {
@@ -153,8 +159,13 @@ def detect_node(state: MisinformationState):
         "detection_confidence": result.confidence,
         "is_misinformation": result.is_misinformation,
         "severity": result.severity,
-        "detection_status": result.status
+        "detection_status": result.status,
+        "detection_rationale": result.rationale,
+        "detection_drop_code": result.drop_code,
+        "detection_drop_reason": result.drop_reason,
     }
+
+
 def route_after_detection(state: MisinformationState):
     # Only genuinely low-confidence claims are dropped. Everything else —
     # including high-severity "review_required" claims — runs the full
@@ -308,13 +319,26 @@ def narrative_node(state: MisinformationState):
     }
 
 
+def _timed(name: str, node):
+    """Wrap a node so the seconds it took are added to state["timings"]."""
+    def run(state):
+        started = time.perf_counter()
+        out = dict(node(state) or {})
+        out["timings"] = {
+            **(state.get("timings") or {}),
+            name: round(time.perf_counter() - started, 2),
+        }
+        return out
+    return run
+
+
 workflow = StateGraph(MisinformationState)
 
-workflow.add_node("detect", detect_node)
-workflow.add_node("review", review_node)
-workflow.add_node("trace", trace_node)
-workflow.add_node("spread", spread_node)
-workflow.add_node("narrative", narrative_node)
+workflow.add_node("detect", _timed("detect", detect_node))
+workflow.add_node("review", _timed("review", review_node))
+workflow.add_node("trace", _timed("trace", trace_node))
+workflow.add_node("spread", _timed("spread", spread_node))
+workflow.add_node("narrative", _timed("narrative", narrative_node))
 
 workflow.set_entry_point("detect")
 

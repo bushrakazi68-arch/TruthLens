@@ -44,6 +44,12 @@ class PullJob:
             "target": 0,          # claims wanted in total (0 = fixed-batch pull)
             "kept": 0,            # claims stored so far (the detector drops the rest)
             "by_language": {},    # {"te": {"kept": 3, "target": 5, "tried": 6}, ...}
+            # Diagnostics: where the time went, and why posts were rejected.
+            # `timing` holds running sums; the snapshot turns them into averages.
+            "timing": {"posts": 0, "total_s": 0.0, "llm_s": 0.0, "wait_s": 0.0,
+                       "llm_calls": 0, "rate_limited": 0, "nodes": {}},
+            "drop_reasons": {},   # {"not_misinformation": 14, "low_confidence_low_severity": 3}
+            "drops": [],          # latest rejected posts with their reason (see report())
             "error": None,
             "run_id": run_id,
             "_started": None,
@@ -54,6 +60,9 @@ class PullJob:
     def _snapshot_locked(self) -> dict:
         s = dict(self._s)
         s["by_language"] = {k: dict(v) for k, v in self._s["by_language"].items()}
+        s["drop_reasons"] = dict(self._s["drop_reasons"])
+        s["timing"] = self._timing_view_locked()
+        s.pop("drops")                       # long; served by report()
         started, finished = s.pop("_started"), s.pop("_finished")
         end = finished if finished is not None else time.time()
         s["started_at"] = (
@@ -68,6 +77,68 @@ class PullJob:
     def snapshot(self) -> dict:
         with self._lock:
             return self._snapshot_locked()
+
+    def _timing_view_locked(self) -> dict:
+        t = self._s["timing"]
+        n = t["posts"]
+        avg = lambda total: round(total / n, 2) if n else 0.0
+        return {
+            "posts": n,
+            "avg_post_s": avg(t["total_s"]),
+            "avg_groq_s": avg(t["llm_s"]),            # inside Groq requests
+            "avg_rate_limit_wait_s": avg(t["wait_s"]),  # sleeping between retries
+            # Everything else: Neo4j, vector search, embeddings, CPU.
+            "avg_other_s": avg(t["total_s"] - t["llm_s"] - t["wait_s"]),
+            "groq_calls": t["llm_calls"],
+            "rate_limited": t["rate_limited"],
+            "avg_node_s": {k: round(v[0] / v[1], 2) for k, v in t["nodes"].items()},
+        }
+
+    def report(self) -> dict:
+        """The full diagnostics: timing summary, reason counts and the latest drops."""
+        with self._lock:
+            return {
+                "run_id": self._s["run_id"],
+                "state": self._s["state"],
+                "timing": self._timing_view_locked(),
+                "drop_reasons": dict(self._s["drop_reasons"]),
+                "drops": [dict(d) for d in self._s["drops"]],
+            }
+
+    def record_post(self, language: str, post: dict, result: dict | None,
+                    elapsed_s: float, groq: dict) -> None:
+        """
+        Log one analysed post: how long it took (and how much of that was Groq
+        and rate-limit waiting, from `groq` = the change in llm.stats_snapshot())
+        and, if the detector rejected it, why.
+        """
+        result = result or {}
+        with self._lock:
+            t = self._s["timing"]
+            t["posts"] += 1
+            t["total_s"] += elapsed_s
+            t["llm_s"] += groq.get("call_s", 0.0)
+            t["wait_s"] += groq.get("wait_s", 0.0)
+            t["llm_calls"] += groq.get("calls", 0)
+            t["rate_limited"] += groq.get("rate_limited", 0)
+            for name, secs in (result.get("timings") or {}).items():
+                acc = t["nodes"].setdefault(name, [0.0, 0])
+                acc[0] += secs
+                acc[1] += 1
+
+            if result.get("detection_status") == "dropped":
+                code = result.get("detection_drop_code") or "unknown"
+                self._s["drop_reasons"][code] = self._s["drop_reasons"].get(code, 0) + 1
+                drops = self._s["drops"]
+                drops.append({
+                    "language": language,
+                    "source": post.get("source", ""),
+                    "text": (post.get("text") or "")[:140],
+                    "code": code,
+                    "reason": result.get("detection_drop_reason", ""),
+                    "model_rationale": (result.get("detection_rationale") or "")[:200],
+                })
+                del drops[:-60]                       # keep the latest 60
 
     # ── updates (called from the runner) ──────────────────────
     def set(self, **fields) -> None:

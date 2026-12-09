@@ -36,6 +36,8 @@ from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
 from pull_job import PullJob, PullError
+import llm as groq_llm
+import time
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -324,6 +326,34 @@ def _database_ready() -> bool:
         return False
 
 
+def _analyse_post(job: PullJob, post: dict, label: str):
+    """
+    Run one post through the pipeline and log how the time was spent and, if the
+    detector rejected it, why. Exceptions propagate to the caller unchanged.
+    """
+    before = groq_llm.stats_snapshot()
+    started = time.perf_counter()
+    result = misinformation_graph.invoke(_graph_input(post))
+    if not isinstance(result, dict):
+        result = {}
+    elapsed = time.perf_counter() - started
+    after = groq_llm.stats_snapshot()
+    groq = {k: after[k] - before[k] for k in after}
+
+    job.record_post(post.get("language", ""), post, result, elapsed, groq)
+    status = result.get("detection_status", "?")
+    other = elapsed - groq["call_s"] - groq["wait_s"]
+    print(
+        f"[pull] {label} {status.upper():15s} total={elapsed:5.1f}s "
+        f"groq={groq['call_s']:4.1f}s ({int(groq['calls'])} calls) "
+        f"ratelimit_wait={groq['wait_s']:4.1f}s other={other:4.1f}s "
+        f"nodes={result.get('timings', {})}"
+        + (f" | DROPPED: {result.get('detection_drop_reason')}" if status == "dropped" else "")
+        + f" | {(post.get('text') or '')[:70]!r}"
+    )
+    return result
+
+
 def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0) -> None:
     """The work of one pull: check DB, fetch + rank posts, run each through the agents."""
     job.set(phase="checking the database")
@@ -340,9 +370,9 @@ def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0
     posts = fetch_all_posts(max_per_source=10, max_total=max_total or PULL_MAX_TOTAL, **sources)
 
     job.set(phase="analysing posts", selected=len(posts))
-    for post in posts:
+    for n, post in enumerate(posts, 1):
         try:
-            misinformation_graph.invoke(_graph_input(post))
+            _analyse_post(job, post, f"{n}/{len(posts)}")
             job.bump("processed")
         except Exception as e:
             print(f"[pull] pipeline error: {type(e).__name__}: {e}")
@@ -391,7 +421,7 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> Non
             post = pools[lang][i]
             next_index[lang] = i + 1
             try:
-                result = misinformation_graph.invoke(_graph_input(post))
+                result = _analyse_post(job, post, f"{lang} #{st['tried'] + 1}")
             except DetectorUnavailable:
                 # Not judged, so it does not count as a try and is not marked
                 # seen: a later pull can offer it again. If the model keeps
@@ -420,6 +450,17 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> Non
                 st["kept"] += 1
                 job.bump("kept")
             job.set(by_language={k: dict(v) for k, v in stats.items()})
+
+
+@app.get("/api/ingest/report")
+def ingest_report():
+    """
+    Diagnostics for the current or most recent pull: average seconds per post and
+    how that splits between Groq, rate-limit waiting and everything else, average
+    seconds per pipeline step, and the latest rejected posts with the reason each
+    was dropped.
+    """
+    return pull_job.report()
 
 
 @app.post("/api/ingest/bulk/background")

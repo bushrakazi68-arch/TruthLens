@@ -41,6 +41,10 @@ class DetectionResult:
     keywords: list = field(default_factory=list)     # exact phrases from the text
     harm: str = ""                            # concrete harm if believed
     category: str = "other"                   # subject domain
+    # Set only when status == "dropped": a short code for counting, and the
+    # numbers behind it, so a rejected post can be explained afterwards.
+    drop_code: str = ""
+    drop_reason: str = ""
 
 
 def _list_from(line: str) -> list:
@@ -156,12 +160,23 @@ CATEGORY: one of public_health, elections_civic, emergency_disaster,
     # for plausible / partly-true claims), so a flat "confidence < 0.6 -> drop"
     # rule would silently bin genuinely harmful claims it is merely unsure
     # about. Drop only when the stakes AND the certainty are both low.
+    drop_code = drop_reason = ""
     if severity >= REVIEW_SEVERITY_THRESHOLD and confidence >= 0.6:
         status = "review_required"
     elif not misinformation and severity <= 3:
         status = "dropped"                       # clearly not misinformation
+        drop_code = "not_misinformation"
+        drop_reason = (
+            f"model judged it NOT misinformation (severity {severity}/10, "
+            f"confidence {confidence:.2f})"
+        )
     elif confidence < 0.4 and severity <= 4:
         status = "dropped"                       # low stakes and low certainty
+        drop_code = "low_confidence_low_severity"
+        drop_reason = (
+            f"low stakes and low certainty (severity {severity}/10 <= 4, "
+            f"confidence {confidence:.2f} < 0.40)"
+        )
     else:
         status = "pending"                       # analysed, not escalated
 
@@ -176,4 +191,6 @@ CATEGORY: one of public_health, elections_civic, emergency_disaster,
         keywords=keywords,
         harm=harm,
         category=category,
+        drop_code=drop_code,
+        drop_reason=drop_reason,
     )
