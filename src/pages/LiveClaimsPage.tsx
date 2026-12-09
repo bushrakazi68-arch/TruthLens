@@ -55,113 +55,139 @@ export const LiveClaimsPage = ({
   const presentDomains = useMemo(() => new Set(incidents.map(claimDomain)), [incidents]);
   const filtering = hasActiveFilters(filters);
 
-  const chip = (active: boolean, count: number, label: React.ReactNode, onClick: () => void, key?: string) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`filter-chip ${active ? 'active' : ''} ${count === 0 && !active ? 'opacity-50' : ''}`}
-    >
-      {label} ({count})
-    </button>
+  const selectClass = (active: boolean) =>
+    `w-full bg-slate-950 border rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 ${
+      active ? 'border-cyan-500/70' : 'border-slate-700'
+    }`;
+  const field = (label: string, control: React.ReactNode) => (
+    <label className="block min-w-0">
+      <span className="block text-[10px] uppercase tracking-widest text-slate-500 mb-1">{label}</span>
+      {control}
+    </label>
   );
+  const count = (m: Map<string, number>, key: string) => m.get(key) ?? 0;
 
   return (
     <div className="space-y-6">
       <PageHeader kicker={t('claims.kicker')} title={t('claims.title')} live subtitle={t('claims.subtitle')} />
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-2 items-center">
-          <div className="relative flex-1 min-w-[220px] max-w-xl">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-            <input
-              type="text"
-              value={filters.query}
-              onChange={(e) => setFilter('query', e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setFilter('query', '')}
-              placeholder="Search claims, original posts, sources, keywords…"
-              aria-label="Search claims"
-              className="w-full bg-slate-950 border border-slate-700 rounded-md pl-9 pr-9 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
-            />
-            {filters.query && (
-              <button
-                type="button"
-                onClick={() => setFilter('query', '')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-200"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          <label className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-slate-500">
-            Sort
+        <div className="relative max-w-2xl">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+          <input
+            type="text"
+            value={filters.query}
+            onChange={(e) => setFilter('query', e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setFilter('query', '')}
+            placeholder="Search claims, original posts, sources, keywords…"
+            aria-label="Search claims"
+            className="w-full bg-slate-950 border border-slate-700 rounded-md pl-9 pr-9 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+          />
+          {filters.query && (
+            <button
+              type="button"
+              onClick={() => setFilter('query', '')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-200"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          {field(
+            'Language',
+            <select
+              value={filters.language}
+              onChange={(e) => setFilter('language', e.target.value as ClaimFilters['language'])}
+              aria-label="Filter by language"
+              className={selectClass(filters.language !== 'all')}
+            >
+              <option value="all">All languages ({total(languageCounts)})</option>
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label === l.native ? l.label : `${l.label} · ${l.native}`} ({count(languageCounts, l.code)})
+                </option>
+              ))}
+            </select>,
+          )}
+          {field(
+            'Domain',
+            <select
+              value={filters.domain}
+              onChange={(e) => setFilter('domain', e.target.value as ClaimFilters['domain'])}
+              aria-label="Filter by domain"
+              className={selectClass(filters.domain !== 'all')}
+            >
+              <option value="all">All domains ({total(domainCounts)})</option>
+              {DOMAIN_ORDER.filter((d) => presentDomains.has(d) || filters.domain === d).map((d) => (
+                <option key={d} value={d}>
+                  {td(d)} ({count(domainCounts, d)})
+                </option>
+              ))}
+            </select>,
+          )}
+          {field(
+            'Severity',
+            <select
+              value={filters.severity}
+              onChange={(e) => setFilter('severity', e.target.value as ClaimFilters['severity'])}
+              aria-label="Filter by severity"
+              className={selectClass(filters.severity !== 'all')}
+            >
+              <option value="all">All severities ({total(severityCounts)})</option>
+              {SEVERITIES.map((sv) => (
+                <option key={sv} value={sv}>
+                  {sv.charAt(0).toUpperCase() + sv.slice(1)} ({count(severityCounts, sv)})
+                </option>
+              ))}
+            </select>,
+          )}
+          {field(
+            'Status',
+            <select
+              value={filters.review}
+              onChange={(e) => setFilter('review', e.target.value as ClaimFilters['review'])}
+              aria-label="Filter by status"
+              className={selectClass(filters.review !== 'all')}
+            >
+              <option value="all">All statuses ({total(reviewCounts)})</option>
+              {REVIEW_STATUSES.map((r) => (
+                <option key={r} value={r}>
+                  {r} ({count(reviewCounts, r)})
+                </option>
+              ))}
+            </select>,
+          )}
+          {field(
+            'Sort by',
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               aria-label="Sort claims"
-              className="bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs normal-case tracking-normal text-slate-200 focus:outline-none focus:border-cyan-500"
+              className={selectClass(sort !== 'recent')}
             >
               {SORT_OPTIONS.map((o) => (
                 <option key={o.key} value={o.key}>{o.label}</option>
               ))}
-            </select>
-          </label>
+            </select>,
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-xs text-slate-500" aria-live="polite">
+            Showing <b className="text-slate-300">{filtered.length}</b> of {incidents.length} claims
+          </p>
           {filtering && (
             <button
               type="button"
               onClick={() => setFilters(NO_FILTERS)}
-              className="px-3 py-2 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
+              className="px-3 py-1.5 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
             >
               Clear all filters
             </button>
           )}
         </div>
-
-        <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Language</span>
-          {chip(filters.language === 'all', total(languageCounts), 'All', () => setFilter('language', 'all'))}
-          {LANGUAGES.map((l) =>
-            chip(filters.language === l.code, languageCounts.get(l.code) ?? 0, l.native, () => setFilter('language', l.code), l.code),
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Domain</span>
-          {chip(filters.domain === 'all', total(domainCounts), 'All', () => setFilter('domain', 'all'))}
-          {DOMAIN_ORDER.filter((d) => presentDomains.has(d) || filters.domain === d).map((d) =>
-            chip(filters.domain === d, domainCounts.get(d) ?? 0, td(d), () => setFilter('domain', d), d),
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Severity</span>
-          {chip(filters.severity === 'all', total(severityCounts), 'All', () => setFilter('severity', 'all'))}
-          {SEVERITIES.map((sv) =>
-            chip(
-              filters.severity === sv,
-              severityCounts.get(sv) ?? 0,
-              <span className="inline-flex items-center gap-1.5">
-                <span className={`w-1.5 h-1.5 rounded-full ${severityTone(sv).bar}`} />
-                <span className="uppercase">{sv}</span>
-              </span>,
-              () => setFilter('severity', sv),
-              sv,
-            ),
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Status</span>
-          {chip(filters.review === 'all', total(reviewCounts), 'All', () => setFilter('review', 'all'))}
-          {REVIEW_STATUSES.map((r) =>
-            chip(filters.review === r, reviewCounts.get(r) ?? 0, <span className="uppercase">{r}</span>, () => setFilter('review', r), r),
-          )}
-        </div>
-
-        <p className="text-xs text-slate-500" aria-live="polite">
-          Showing <b className="text-slate-300">{filtered.length}</b> of {incidents.length} claims
-        </p>
       </div>
       <div className="grid gap-4">
         {filtered.length === 0 && (
