@@ -112,13 +112,20 @@ export type PipelineStage =
 
 export interface RetrievedSource {
   id: string;
-  organization: 'WHO' | 'Snopes' | 'PolitiFact' | 'Reuters' | 'AP News' | 'CDC' | 'FactCheck.org';
+  /** Publisher of the source (Snopes, BOOM Hindi, BBC News, ...). */
+  organization: string;
   title: string;
   url: string;
   verificationRating: 'False' | 'Manipulated Media' | 'Pants on Fire' | 'Misleading' | 'Unproven';
   relevanceScore: number; // 0 - 100
   keyEvidenceQuote: string;
   publishDate: string;
+  /** 'live' (fetched for a claim), 'user' (injected by a person) or 'seed' (indexed in advance). */
+  sourceType?: string;
+  /** Language the source is written in: en / hi / mr / te. */
+  language?: string;
+  /** 'fact_check' or 'news'. Empty for documents that predate the distinction. */
+  kind?: string;
 }
 
 export interface NetworkNode {

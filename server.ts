@@ -313,19 +313,34 @@ function toIncident(c: Record<string, any>): IncidentClaim {
     : undefined;
 
   const ragSources = safeParseStringList(c.rag_sources) || [];
+  // Publisher, link, language and date of each source, written alongside the
+  // texts by the Narrative Drafter. Claims drafted before that existed have none.
+  let ragMeta: Array<Record<string, string>> = [];
+  try {
+    const parsed = JSON.parse(c.rag_source_meta || '[]');
+    if (Array.isArray(parsed)) ragMeta = parsed;
+  } catch {
+    /* keep [] */
+  }
   const ragDrafter: IncidentClaim['ragDrafter'] = ranNarrative
     ? {
-        // The actual RAG documents the Narrative Drafter retrieved for this claim.
-        sources: ragSources.map((text, i) => ({
-          id: `rag-${i}`,
-          organization: 'FactCheck.org' as const,
-          title: text.slice(0, 80) + (text.length > 80 ? '…' : ''),
-          url: '',
-          verificationRating: 'Unproven' as const,
-          relevanceScore: 0,
-          keyEvidenceQuote: text,
-          publishDate: '',
-        })),
+        // The evidence the Narrative Drafter actually relied on for this claim.
+        sources: ragSources.map((text, i) => {
+          const meta = ragMeta[i] || {};
+          return {
+            id: meta.id || `rag-${i}`,
+            organization: meta.publisher || 'Evidence store',
+            title: text.slice(0, 80) + (text.length > 80 ? '…' : ''),
+            url: meta.url || '',
+            verificationRating: 'Unproven' as const,
+            relevanceScore: 0,
+            keyEvidenceQuote: text,
+            publishDate: meta.published || '',
+            sourceType: meta.source_type || '',
+            language: meta.language || '',
+            kind: meta.kind || '',
+          };
+        }),
         counterNarrative: {
           headline: narrative ? `Fact check: ${claimText.slice(0, 60)}` : 'No counter-narrative generated',
           truthSandwich: {
@@ -434,7 +449,7 @@ async function startServer() {
   // ── RAG evidence store (real Chroma contents) ──────────────
   app.get('/api/evidence', async (_req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/evidence?limit=200`));
+      res.json(await backendJson(`${BACKEND_URL}/api/evidence?limit=1000`));
     } catch (err) {
       console.error('GET /api/evidence →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -450,9 +465,42 @@ async function startServer() {
     try {
       const qs = new URLSearchParams({ text });
       if (req.body?.doc_id) qs.set('doc_id', String(req.body.doc_id));
+      for (const key of ['url', 'publisher', 'domain'] as const) {
+        if (req.body?.[key]) qs.set(key, String(req.body[key]));
+      }
       res.json(await backendJson(`${BACKEND_URL}/api/evidence?${qs.toString()}`, { method: 'POST' }));
     } catch (err) {
       console.error('POST /api/evidence →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
+  // ── Live evidence: look for fresh evidence for one claim / for all that lack it ──
+  app.post('/api/claims/:id/evidence/refresh', async (req, res) => {
+    try {
+      const id = encodeURIComponent(req.params.id);
+      res.json(await backendJson(`${BACKEND_URL}/api/claims/${id}/evidence/refresh`, { method: 'POST' }));
+    } catch (err: any) {
+      console.error('POST /api/claims/:id/evidence/refresh →', err);
+      res.status(err?.status === 404 ? 404 : 502).json({ error: 'Could not refresh evidence', detail: String(err) });
+    }
+  });
+
+  app.post('/api/evidence/refresh', async (req, res) => {
+    try {
+      const qs = req.body?.all_claims ? '?all_claims=true' : '';
+      res.json(await backendJson(`${BACKEND_URL}/api/evidence/refresh${qs}`, { method: 'POST' }));
+    } catch (err) {
+      console.error('POST /api/evidence/refresh →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
+  app.get('/api/evidence/refresh/status', async (_req, res) => {
+    try {
+      res.json(await backendJson(`${BACKEND_URL}/api/evidence/refresh/status`));
+    } catch (err) {
+      console.error('GET /api/evidence/refresh/status →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
     }
   });

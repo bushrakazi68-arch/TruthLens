@@ -23,6 +23,7 @@ from agents.claim_detector import detect_claim
 from agents.origin_tracer import trace_origin
 from agents.spread_predictor import predict_spread
 from agents.narrative_drafter import draft_narrative
+from ingestion.evidence_fetcher import gather_live_evidence, store_live_evidence
 
 
 class MisinformationState(TypedDict, total=False):
@@ -67,6 +68,8 @@ class MisinformationState(TypedDict, total=False):
     narrative_confidence: float
     narrative_status: str
     rag_sources: str
+    # Evidence fetched live for this claim, handed from the evidence node to the drafter.
+    live_evidence: list
     # Why the detector rejected the post (only set when it did), and how long
     # each node took, in seconds. Read by the pull's diagnostics.
     detection_drop_code: str
@@ -286,8 +289,45 @@ def spread_node(state: MisinformationState):
     }
 
 
+def evidence_node(state: MisinformationState):
+    """
+    Fetch live evidence for this claim (fact-check and news feeds in the claim's
+    language, NewsAPI, Google Fact Check). The narrative node stores whatever it
+    ends up relying on. Evidence is an enhancement: a failure here must never stop the pipeline.
+    """
+    try:
+        found = gather_live_evidence(
+            state["claim"],
+            state.get("text", ""),
+            state.get("language") or "en",
+            # The post that carried the claim is not evidence against itself.
+            exclude_urls={state.get("url", "")},
+        )
+    except Exception as e:
+        print(f"[evidence] lookup failed for '{state['claim'][:50]}': {e}")
+        return {"live_evidence": []}
+
+    if found.docs or found.errors:
+        by_origin = ", ".join(f"{n} from {o}" for o, n in sorted(found.counts.items())) or "none"
+        create_audit_event(
+            state["claim"],
+            "evidence_fetched",
+            f"{len(found.docs)} candidate evidence document(s) found live ({by_origin}) in {found.elapsed_s}s"
+            + (f"; {len(found.errors)} source(s) failed" if found.errors else ""),
+        )
+    return {"live_evidence": found.docs}
+
+
 def narrative_node(state: MisinformationState):
-    result = draft_narrative(state["claim"])
+    live = state.get("live_evidence") or []
+    result = draft_narrative(state["claim"], live)
+
+    # Keep (in the vector database, so the Evidence page lists it) only the live
+    # evidence the counter-narrative actually relied on.
+    used_ids = set(result.source_ids)
+    used_live = [d for d in live if d["id"] in used_ids]
+    for err in store_live_evidence(used_live, domain=state.get("category") or ""):
+        print(f"[evidence] {err}")
 
     rag_sources = json.dumps(result.sources)
 
@@ -298,6 +338,9 @@ def narrative_node(state: MisinformationState):
         "rag_sources": rag_sources,
         "rag_source_ids": json.dumps(result.source_ids),
         "rag_source_count": len(result.sources),
+        # Publisher, link, language and date of each source, for the UI.
+        "rag_source_meta": json.dumps(getattr(result, "source_meta", None) or []),
+        "evidence_live_count": len(used_live),
         # Analysis complete; awaits human review/dispatch, so stop at rag_drafter.
         "stage": "rag_drafter",
     })
@@ -337,6 +380,7 @@ workflow.add_node("detect", _timed("detect", detect_node))
 workflow.add_node("review", _timed("review", review_node))
 workflow.add_node("trace", _timed("trace", trace_node))
 workflow.add_node("spread", _timed("spread", spread_node))
+workflow.add_node("evidence", _timed("evidence", evidence_node))
 workflow.add_node("narrative", _timed("narrative", narrative_node))
 
 workflow.set_entry_point("detect")
@@ -350,7 +394,8 @@ workflow.add_conditional_edges(
     }
 )
 workflow.add_edge("trace", "spread")
-workflow.add_edge("spread", "narrative")
+workflow.add_edge("spread", "evidence")
+workflow.add_edge("evidence", "narrative")
 workflow.add_conditional_edges(
     "narrative",
     route_after_narrative,

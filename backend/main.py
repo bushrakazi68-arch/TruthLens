@@ -31,12 +31,17 @@ from ingestion.ingestion_manager import (
     get_source_status,
     mark_seen,
 )
-from storage.vector_store import add_document, list_documents, count_documents
+from storage.vector_store import (
+    add_document, list_documents, count_documents, classify_domain, SOURCE_USER,
+)
+from ingestion import evidence_fetcher
+from language import detect_language
 from translate import translate_text, translate_fields, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
 from pull_job import PullJob, PullError
 import llm as groq_llm
+import json
 import time
 import os
 import threading
@@ -171,10 +176,11 @@ def get_claims(limit: int = 100):
 
 # ─── RAG evidence store (real Chroma vector DB) ──────────────
 @app.get("/api/evidence")
-def get_evidence(limit: int = 200):
+def get_evidence(limit: int = 1000):
     """
-    List the fact-check documents currently indexed in the RAG vector store
-    (the same store the Narrative Drafter retrieves from).
+    List the evidence documents indexed in the vector store (the same store the
+    Narrative Drafter retrieves from): live evidence fetched for claims, the
+    seeded fact-checks and anything a person injected.
     """
     docs = list_documents(limit=limit)
 
@@ -184,18 +190,159 @@ def get_evidence(limit: int = 200):
     for d in docs:
         d["used_by"] = usage.get(d["id"], [])
 
-    return {"count": count_documents(), "documents": docs}
+    by_type: dict = {}
+    for d in docs:
+        by_type[d["source_type"]] = by_type.get(d["source_type"], 0) + 1
+
+    return {
+        "count": count_documents(),
+        "documents": docs,
+        "by_source_type": by_type,
+        # What live evidence can currently draw on (feeds, NewsAPI budget, Fact Check key).
+        "sources": evidence_fetcher.status(),
+    }
 
 
 @app.post("/api/evidence")
-def add_evidence(text: str, doc_id: str = ""):
-    """Index a new verified fact-check snippet into the RAG store."""
+def add_evidence(text: str, doc_id: str = "", url: str = "", publisher: str = "", domain: str = ""):
+    """Index a piece of evidence a person typed in (optionally with its source link)."""
     text = text.strip()
     if not text:
         return {"ok": False, "error": "text is required"}
     new_id = doc_id.strip() or f"doc-{_claim_id(text)}"
-    add_document(new_id, text)
+    add_document(
+        new_id, text,
+        publisher=publisher.strip() or "Added by you",
+        domain=domain.strip() or classify_domain(text),
+        source_type=SOURCE_USER,
+        url=url.strip(),
+        language=detect_language(text),
+        fetched_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        origin="manual",
+    )
     return {"ok": True, "id": new_id, "count": count_documents()}
+
+
+def _redraft_with_live_evidence(claim: dict) -> dict:
+    """
+    Fetch live evidence for an already-stored claim and write a fresh
+    counter-narrative from it. Returns a summary; raises only if the claim has
+    no text. A model failure is reported in the summary, not raised, so the
+    evidence that WAS found is still kept.
+    """
+    text = (claim.get("claim") or claim.get("original_text") or "").strip()
+    if not text:
+        raise ValueError("claim has no text")
+    original = claim.get("original_text") or text
+    language = claim.get("language") or detect_language(original)
+
+    found = evidence_fetcher.gather_live_evidence(
+        text, original, language,
+        exclude_urls={claim.get("url", "")},
+    )
+    summary = {
+        "claim_id": claim.get("id"), "live_found": len(found.docs),
+        "by_origin": found.counts, "errors": found.errors,
+        "narrative_status": claim.get("narrative_status") or "none", "drafted": False,
+    }
+
+    try:
+        result = draft_narrative(text, found.docs)
+    except Exception as e:
+        summary["narrative_error"] = str(e)[:200]
+        return summary
+
+    used_ids = set(result.source_ids)
+    used_live = [d for d in found.docs if d["id"] in used_ids]
+    evidence_fetcher.store_live_evidence(used_live, domain=claim.get("category") or "")
+
+    upsert_claim(text, {
+        "narrative": result.narrative,
+        "narrative_confidence": float(result.confidence),
+        "narrative_status": result.status,
+        "rag_sources": json.dumps(result.sources),
+        "rag_source_ids": json.dumps(result.source_ids),
+        "rag_source_count": len(result.sources),
+        "rag_source_meta": json.dumps(result.source_meta),
+        "evidence_live_count": len(used_live),
+    })
+    create_audit_event(
+        text, "evidence_refreshed",
+        f"{len(found.docs)} candidate evidence document(s) found live on request; counter-narrative "
+        f"{'redrafted from ' + str(len(result.sources)) + ' source(s)' if result.status == 'drafted' else 'still has no supporting evidence'}",
+    )
+    summary.update(narrative_status=result.status, drafted=result.status == "drafted",
+                   sources=len(result.sources))
+    return summary
+
+
+@app.post("/api/claims/{claim_id}/evidence/refresh")
+def refresh_claim_evidence(claim_id: str):
+    """Look for fresh evidence for one claim and redraft its counter-narrative from it."""
+    match = [c for c in list_claims(limit=300) if c.get("id") == claim_id]
+    if not match:
+        raise HTTPException(status_code=404, detail="claim not found")
+    try:
+        return _redraft_with_live_evidence(match[0])
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+# Bulk refresh: one background run at a time, walked through sequentially so it
+# never competes with itself for the model's rate limit.
+_evidence_run = {"state": "idle", "total": 0, "done": 0, "found": 0, "drafted": 0, "failed": 0,
+                 "started_at": "", "finished_at": "", "error": ""}
+_evidence_run_lock = threading.Lock()
+
+
+def _bulk_refresh_worker(claims: list):
+    consecutive_failures = 0
+    for c in claims:
+        try:
+            out = _redraft_with_live_evidence(c)
+            _evidence_run["found"] += out["live_found"]
+            _evidence_run["drafted"] += 1 if out["drafted"] else 0
+            if out.get("narrative_error"):
+                raise RuntimeError(out["narrative_error"])
+            consecutive_failures = 0
+        except Exception as e:
+            _evidence_run["failed"] += 1
+            consecutive_failures += 1
+            _evidence_run["error"] = str(e)[:200]
+            if consecutive_failures >= 3:   # quota gone or the model is down: stop burning time
+                break
+        finally:
+            _evidence_run["done"] += 1
+    _evidence_run.update(state="done", finished_at=datetime.now(timezone.utc).isoformat())
+
+
+@app.post("/api/evidence/refresh")
+def refresh_all_evidence(all_claims: bool = False):
+    """
+    Fetch live evidence for the claims that have no counter-narrative yet (or
+    for every claim with all_claims=true) and redraft them. Runs in the background.
+    """
+    with _evidence_run_lock:
+        if _evidence_run["state"] == "running":
+            return {**_evidence_run, "started": False}
+        claims = [
+            c for c in list_claims(limit=300)
+            if all_claims or c.get("narrative_status") != "drafted"
+        ]
+        _evidence_run.update(
+            state="running" if claims else "done", total=len(claims), done=0, found=0,
+            drafted=0, failed=0, error="", finished_at="",
+            started_at=datetime.now(timezone.utc).isoformat(),
+        )
+        if claims:
+            threading.Thread(target=_bulk_refresh_worker, args=(claims,),
+                             name="evidence-refresh", daemon=True).start()
+    return {**_evidence_run, "started": bool(claims)}
+
+
+@app.get("/api/evidence/refresh/status")
+def refresh_all_evidence_status():
+    return dict(_evidence_run)
 
 
 # ─── Publish an approved counter-narrative ───────────────────

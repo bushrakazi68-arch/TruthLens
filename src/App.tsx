@@ -7,6 +7,7 @@ import { LiveClaimsPage } from './pages/LiveClaimsPage';
 import { InvestigationPage } from './pages/InvestigationPage';
 import { SpreadIntelligencePage } from './pages/SpreadIntelligencePage';
 import { EvidenceReviewPage } from './pages/EvidenceReviewPage';
+import { EMPTY_EVIDENCE_STORE, EvidenceRefreshResult, EvidenceStore } from './lib/evidence';
 import { CounterNarrativePage } from './pages/CounterNarrativePage';
 import { IngestModal } from './components/IngestModal';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
@@ -30,10 +31,7 @@ function MisinformationContainmentApp() {
   const [currentIncidentId, setCurrentIncidentId] = useState<string>('');
   // null = not checked yet, true = reachable, false = offline
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [evidenceStore, setEvidenceStore] = useState<{ count: number; documents: { id: string; text: string }[] }>({
-    count: 0,
-    documents: [],
-  });
+  const [evidenceStore, setEvidenceStore] = useState<EvidenceStore>(EMPTY_EVIDENCE_STORE);
   const [activeStageScrub, setActiveStageScrub] = useState<PipelineStage>('hitl_gate');
 
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
@@ -71,7 +69,12 @@ function MisinformationContainmentApp() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.documents)) {
-          setEvidenceStore({ count: data.count ?? data.documents.length, documents: data.documents });
+          setEvidenceStore({
+            count: data.count ?? data.documents.length,
+            documents: data.documents,
+            by_source_type: data.by_source_type,
+            sources: data.sources,
+          });
         }
       })
       .catch(() => {});
@@ -468,22 +471,37 @@ function MisinformationContainmentApp() {
     }
   };
 
-  // Index a real fact-check snippet into the RAG vector store.
-  const handleAddEvidence = async (text: string) => {
+  // Index a piece of evidence the user typed in (with its source link, if given).
+  const handleAddEvidence = async (text: string, extra?: { url?: string; domain?: string }) => {
     const clean = text.trim();
     if (!clean) return;
     try {
       const res = await fetch('/api/evidence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean }),
+        body: JSON.stringify({ text: clean, url: extra?.url || undefined, domain: extra?.domain || undefined }),
       });
       if (!res.ok) throw new Error(`add failed (${res.status})`);
       await refreshEvidence();
-      showToast('Fact-check snippet indexed into the RAG store.', 'success');
+      showToast('Evidence indexed. The drafter can use it from the next claim.', 'success');
     } catch (err) {
       console.warn('Evidence not indexed:', err);
       showToast('Backend unavailable — could not index evidence.', 'info');
+    }
+  };
+
+  // Look for fresh evidence for ONE claim and redraft its counter-narrative from it.
+  // Returns null when the backend could not be reached.
+  const handleRefreshClaimEvidence = async (id: string): Promise<EvidenceRefreshResult | null> => {
+    try {
+      const res = await fetch(`/api/claims/${encodeURIComponent(id)}/evidence/refresh`, { method: 'POST' });
+      if (!res.ok) throw new Error(`refresh failed (${res.status})`);
+      const result: EvidenceRefreshResult = await res.json();
+      await Promise.all([refreshClaims(true), refreshEvidence()]);
+      return result;
+    } catch (err) {
+      console.warn('Evidence refresh failed:', err);
+      return null;
     }
   };
 
@@ -609,6 +627,11 @@ function MisinformationContainmentApp() {
                <EvidenceReviewPage
                  evidenceStore={evidenceStore}
                  handleAddEvidence={handleAddEvidence}
+                 onEvidenceChanged={() => {
+                   refreshEvidence();
+                   refreshClaims(true);
+                 }}
+                 onRefreshClaimEvidence={handleRefreshClaimEvidence}
                  incidents={incidents}
                  setCurrentIncidentId={setCurrentIncidentId}
                  setPage={setActivePage}
@@ -619,6 +642,7 @@ function MisinformationContainmentApp() {
             {activePage === 'counter_narrative' && (
                <CounterNarrativePage
                  currentIncident={currentIncident}
+                 onRefreshClaimEvidence={handleRefreshClaimEvidence}
                  handleReviewDecision={handleReviewDecision}
                />
             )}

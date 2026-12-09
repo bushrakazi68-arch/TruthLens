@@ -172,6 +172,18 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
   filters combine freely (Language, Domain, Severity, Status) and each option shows how many claims it would
   give with the others applied. Sort by recently updated, oldest, severity or confidence. The rules are in
   `src/lib/claimFilters.ts`; run `npm run test:filters` for their tests.
+- **Live evidence.** Counter-narratives are no longer limited to a corpus indexed in advance. While a claim is
+  analysed, an `evidence` step (`backend/ingestion/evidence_fetcher.py`) looks for fresh material about *that*
+  claim in the claim's own language: fact-check and news RSS feeds (Hindi, Marathi, Telugu, English), NewsAPI
+  (English only; it is asked only when the feeds found too little, and capped per day) and, if you add a key,
+  Google Fact Check. Candidates are matched to the claim by rarity-weighted shared words (works across
+  scripts), then the Narrative Drafter reads them next to the closest stored documents, **ignores any that are
+  about a different claim, and reports which it relied on**. Only those are saved to the vector database, so the
+  store does not fill with noise. The Evidence page shows each document's publisher, source link, language,
+  date and the claims it rebuts, and lets you filter by source (Live / Added by you / Curated) and language.
+  *Fetch live evidence for claims without a counter-narrative* (and *Find live evidence & redraft* on a single
+  claim) back-fills claims analysed before this existed. Injecting your own evidence still works, now with an
+  optional source link and subject. Tests: `python -m unittest tests.test_evidence`, `npm run test:evidence`.
 - **Five claims per language.** *Pull live* aims for 5 stored claims in each of Telugu, Hindi,
   English and Marathi (20 in total). Posts are analysed best-first within each language, taking the
   languages in turn so all four fill together. The detector drops ordinary news and debunks, so a
@@ -239,6 +251,11 @@ were set empirically, not assumed.
 | `GEMINI_MODEL` | `gemini-flash-lite-latest` | Which Gemini model the fallback uses. `python check_llm.py --models` lists what your key can call |
 | `LLM_FALLBACK_AFTER_WAIT_S` | `15` | A Groq wait longer than this many seconds switches to the fallback; shorter per-minute waits are slept through |
 | `GROQ_REASONING_EFFORT` | `low` | How long the gpt-oss model thinks before answering (`low`, `medium`, `high`). Thinking counts as output tokens: at `medium`, 67-90% of a detector answer was hidden reasoning. Any other value sends no setting; ignored for other models |
+| `LIVE_EVIDENCE` | `1` | `0` turns live evidence off (the drafter then uses only the stored documents) |
+| `EVIDENCE_PER_CLAIM` | `3` | Live evidence documents offered to the drafter per claim |
+| `EVIDENCE_NEWSAPI_DAILY_BUDGET` | `20` | NewsAPI requests live evidence may spend per day. NewsAPI's free plan allows only 100 per 24 h and Pull Live uses some too |
+| `GOOGLE_FACT_CHECK_API_KEY` | _(unset)_ | Optional. Adds Google's fact-check search (all four languages). Needs a key from a Google Cloud project with the **Fact Check Tools API** enabled; the YouTube or Gemini key will not work |
+| `EVIDENCE_MIN_COVERAGE_FACT_CHECK` / `EVIDENCE_MIN_COVERAGE_NEWS` | `0.35` / `0.45` | How much of a claim's wording a fact-check / news item must cover to be offered to the drafter. Lower = more candidates, more noise |
 | `MAX_POST_AGE_DAYS` | `7` | How old a post may be and still count as live. YouTube is asked for newest-first inside this window, NewsAPI gets a matching `from` date, and every source is age-checked before analysis (undated posts are kept). `0` turns it off |
 | `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
 | `PULL_MAX_TRIES_PER_LANGUAGE` | `10` | Most posts analysed for one language (so at most 40 per pull, about 7 minutes). A language whose posts are mostly ordinary news ends with fewer than 5 claims instead of running on |

@@ -3,6 +3,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { DOMAIN_LABELS, IncidentClaim } from '../types';
 import { AuditChainBadge } from '../components/AuditChainBadge';
 import { TranslatePanel } from '../components/TranslatePanel';
+import { EvidenceRefreshResult, SOURCE_TYPE_LABEL, describeRefresh, formatWhen, sourceTypeOf } from '../lib/evidence';
 
 const ACTION_LABEL: Record<string, string> = {
   claim_detected: 'Claim detected',
@@ -12,6 +13,8 @@ const ACTION_LABEL: Record<string, string> = {
   spread_predicted: 'Spread predicted',
   narrative_drafted: 'Counter-narrative drafted',
   narrative_no_evidence: 'No evidence found',
+  evidence_fetched: 'Live evidence fetched',
+  evidence_refreshed: 'Evidence refreshed on request',
   review_required: 'Flagged for human review',
   review_approved: 'Approved by reviewer',
   review_rejected: 'Rejected by reviewer',
@@ -27,6 +30,8 @@ const AGENT_FOR: Record<string, string> = {
   spread_predicted: 'Spread Predictor',
   narrative_drafted: 'Narrative Drafter',
   narrative_no_evidence: 'Narrative Drafter',
+  evidence_fetched: 'Evidence Fetcher',
+  evidence_refreshed: 'Evidence Fetcher',
   review_required: 'Human review gate',
   review_approved: 'Human reviewer',
   review_rejected: 'Human reviewer',
@@ -35,14 +40,17 @@ const AGENT_FOR: Record<string, string> = {
 
 export const CounterNarrativePage = ({
   currentIncident,
+  onRefreshClaimEvidence,
   handleReviewDecision,
 }: {
   currentIncident: IncidentClaim;
+  onRefreshClaimEvidence: (id: string) => Promise<EvidenceRefreshResult | null>;
   handleReviewDecision: (id: string, approved: boolean) => void;
 }) => {
   const [publishState, setPublishState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
   const [publishedAt, setPublishedAt] = useState('');
   const [copied, setCopied] = useState(false);
+  const [findState, setFindState] = useState<{ busy: boolean; message: string }>({ busy: false, message: '' });
 
   if (!currentIncident) {
     return <div className="premium-card p-10 text-center text-slate-500">No claim selected.</div>;
@@ -83,7 +91,7 @@ export const CounterNarrativePage = ({
       '',
       `EVIDENCE USED (${srcs.length})`,
       '-'.repeat(62),
-      ...(srcs.length ? srcs.map((s, i) => `[${i + 1}] ${s.keyEvidenceQuote}`) : ['None.']),
+      ...(srcs.length ? srcs.map((s, i) => `[${i + 1}] ${s.keyEvidenceQuote}${s.url ? ` <${s.url}>` : ''}`) : ['None.']),
       '',
       'AUDIT TRAIL',
       '-'.repeat(62),
@@ -206,27 +214,83 @@ export const CounterNarrativePage = ({
         )}
       </div>
 
-      {/* Evidence actually retrieved for THIS claim */}
+      {/* Evidence actually used for THIS claim */}
       <div className="premium-card p-6">
         <div className="flex items-center justify-between mb-1">
           <h2 className="font-bold">Evidence used</h2>
-          <span className="text-[11px] font-mono text-slate-500">{sources.length} retrieved</span>
+          <span className="text-[11px] font-mono text-slate-500">{sources.length} used</span>
         </div>
         <p className="text-xs text-slate-500 mb-4">
-          Pulled from the RAG vector store by semantic similarity at the moment the response was
-          written. These are the only facts the drafter was allowed to use.
+          Fact-checks and news reports gathered for this claim (live, in its own language, plus the
+          closest documents already in the store). The drafter ignores anything about a different
+          claim; these are the sources it actually relied on, and the only facts it was allowed to use.
         </p>
         {sources.length ? (
           <div className="grid md:grid-cols-2 gap-4">
-            {sources.map((src) => (
-              <div key={src.id} className="rounded-xl border border-slate-800 p-4 bg-slate-950/40">
-                <p className="text-sm text-slate-200">{src.keyEvidenceQuote}</p>
-              </div>
-            ))}
+            {sources.map((src) => {
+              const type = sourceTypeOf({ id: src.id, text: '', source_type: src.sourceType });
+              const link = /^https?:\/\//i.test(src.url) ? src.url : '';
+              const when = formatWhen(src.publishDate);
+              return (
+                <div key={src.id} className="rounded-xl border border-slate-800 p-4 bg-slate-950/40">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                      {src.organization}
+                    </span>
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border border-slate-700 text-slate-400">
+                      {SOURCE_TYPE_LABEL[type]}
+                    </span>
+                    {src.kind === 'news' && (
+                      <span className="text-[10px] font-mono uppercase text-slate-500">news report</span>
+                    )}
+                    {src.kind === 'fact_check' && (
+                      <span className="text-[10px] font-mono uppercase text-slate-500">fact-check</span>
+                    )}
+                  </div>
+                  <p className="text-sm text-slate-200">{src.keyEvidenceQuote}</p>
+                  {(link || when) && (
+                    <div className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
+                      {link && (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                        >
+                          Read source ↗
+                        </a>
+                      )}
+                      {when && <span>Published {when}</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <p className="text-sm text-slate-500">Nothing matched this claim in the RAG store.</p>
+          <p className="text-sm text-slate-500">No evidence has been matched to this claim yet.</p>
         )}
+
+        <div className="mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={findState.busy}
+            onClick={async () => {
+              setFindState({ busy: true, message: 'Searching fact-check and news sources…' });
+              const result = await onRefreshClaimEvidence(currentIncident.id);
+              setFindState({
+                busy: false,
+                message: result ? describeRefresh(result) : 'Could not search for evidence (backend unavailable).',
+              });
+            }}
+            className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white disabled:opacity-60"
+          >
+            {findState.busy ? 'Searching…' : 'Find live evidence & redraft'}
+          </button>
+          {findState.message && (
+            <span className="text-xs text-slate-400" aria-live="polite">{findState.message}</span>
+          )}
+        </div>
       </div>
 
       {/* Review decision */}

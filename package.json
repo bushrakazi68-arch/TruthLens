@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:filters": "tsx --test src/lib/claimFilters.test.ts"
+    "test:filters": "tsx --test src/lib/claimFilters.test.ts",
+    "test:evidence": "tsx --test src/lib/evidence.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

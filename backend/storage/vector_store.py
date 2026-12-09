@@ -47,15 +47,46 @@ def classify_domain(text: str) -> str:
     return best
 
 
-def add_document(document_id: str, text: str, publisher: str = "", domain: str = ""):
-    collection.add(
-        ids=[document_id],
-        documents=[text],
-        metadatas=[{
-            "publisher": publisher or document_id.split("-")[0],
-            "domain": domain or classify_domain(text),
-        }],
-    )
+# Where an evidence document came from. Shown on the Evidence page so a reader
+# can tell a snippet fetched for a claim minutes ago from one a person typed in.
+SOURCE_SEED = "seed"    # indexed once from the fact-check feeds / topic searches
+SOURCE_LIVE = "live"    # fetched on demand for a specific claim
+SOURCE_USER = "user"    # injected by a person on the Evidence page
+
+
+def add_document(document_id: str, text: str, publisher: str = "", domain: str = "",
+                 *, source_type: str = SOURCE_SEED, url: str = "", language: str = "",
+                 published: str = "", fetched_at: str = "", origin: str = ""):
+    """
+    Index one evidence document. Idempotent: the same id overwrites itself, so
+    fetching the same article for two claims never creates a duplicate.
+    Chroma metadata must be flat strings, hence the empty-string defaults.
+    """
+    meta = {
+        "publisher": publisher or document_id.split("-")[0],
+        "domain": domain or classify_domain(text),
+        "source_type": source_type,
+        "url": url or "",
+        "language": language or "",
+        "published": published or "",
+        "fetched_at": fetched_at or "",
+        "origin": origin or "",
+    }
+    collection.upsert(ids=[document_id], documents=[text], metadatas=[meta])
+
+
+def get_documents(ids: list[str]) -> dict[str, dict]:
+    """Fetch specific documents by id (id -> {text, ...metadata}). Missing ids are skipped."""
+    if not ids:
+        return {}
+    try:
+        got = collection.get(ids=list(ids))
+    except Exception:
+        return {}
+    out = {}
+    for i, d, m in zip(got.get("ids") or [], got.get("documents") or [], got.get("metadatas") or []):
+        out[i] = {"text": d, **(m or {})}
+    return out
 
 
 def count_documents() -> int:
@@ -65,10 +96,14 @@ def count_documents() -> int:
         return 0
 
 
-def list_documents(limit: int = 200) -> list[dict]:
-    """Return the documents currently indexed in the RAG store."""
+def list_documents(limit: int = 1000) -> list[dict]:
+    """
+    Return the documents currently indexed in the RAG store, newest live
+    evidence first (Chroma returns insertion order, so without this the
+    freshly fetched documents would sit beyond the limit).
+    """
     try:
-        got = collection.get(limit=limit)
+        got = collection.get(limit=max(limit, 1) if limit else None)
     except Exception:
         return []
     ids = got.get("ids", []) or []
@@ -82,7 +117,14 @@ def list_documents(limit: int = 200) -> list[dict]:
             "text": d,
             "publisher": m.get("publisher") or i.split("-")[0],
             "domain": m.get("domain") or classify_domain(d),
+            "source_type": m.get("source_type") or SOURCE_SEED,
+            "url": m.get("url") or "",
+            "language": m.get("language") or "",
+            "published": m.get("published") or "",
+            "fetched_at": m.get("fetched_at") or "",
+            "origin": m.get("origin") or "",
         })
+    out.sort(key=lambda d: d["fetched_at"], reverse=True)   # "" (seed) sorts last
     return out
 
 

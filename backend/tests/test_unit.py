@@ -27,6 +27,7 @@ sys.path.insert(0, BACKEND)
 os.environ.setdefault("CHROMA_PATH", os.path.join(BACKEND, "chroma_db"))
 
 from agents import claim_detector, narrative_drafter                    # noqa: E402
+from ingestion.evidence_fetcher import LiveEvidence                     # noqa: E402
 from agents.spread_predictor import predict_spread                      # noqa: E402
 from graph import neo4j_client as nc                                    # noqa: E402
 from ingestion import ingestion_manager as im                           # noqa: E402
@@ -399,6 +400,7 @@ def run_graph(detection, resolved=None):
         create_audit_event=mock.Mock(side_effect=lambda cid, action, d: actions.append(action)),
         trace_origin=mock.Mock(return_value=ORIGIN),
         draft_narrative=mock.Mock(return_value=DRAFT),
+        gather_live_evidence=mock.Mock(return_value=LiveEvidence()),
     )
     with mock.patch.multiple(wf, **patches):
         result = wf.misinformation_graph.invoke({"text": "post", "platform": "rss"})

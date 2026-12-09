@@ -139,11 +139,22 @@ export const InvestigationPage = ({
               <div key={src.id} className="rounded-xl border border-slate-800 p-4 bg-slate-950/40">
                 <div className="flex justify-between text-xs">
                   <span className="font-bold text-cyan-300">{src.organization}</span>
-                  <span className="text-emerald-400">Verified</span>
+                  <span className="text-emerald-400">
+                    {src.kind === 'news' ? 'News report' : src.kind === 'fact_check' ? 'Fact-check' : 'Evidence'}
+                  </span>
                 </div>
                 <p className="text-sm mt-2 text-slate-200">{src.title}</p>
                 <p className="text-xs text-slate-400 mt-2 line-clamp-3">{src.keyEvidenceQuote}</p>
-                <div className="text-[10px] text-slate-500 mt-3">Retrieved {src.publishDate} · {src.url}</div>
+                {/^https?:\/\//i.test(src.url) && (
+                  <a
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block text-[11px] text-cyan-400 hover:text-cyan-300 underline underline-offset-2 mt-3"
+                  >
+                    Read source ↗
+                  </a>
+                )}
               </div>
             ))}
           </div>
