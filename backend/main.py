@@ -51,6 +51,30 @@ from contextlib import asynccontextmanager
 # Below this many documents the RAG store counts as empty and is re-seeded.
 SEED_MIN_DOCS = 10
 
+# Cleared while the evidence store is being seeded at boot. Seeding embeds thousands of
+# documents, which is the process's busiest moment for memory; running a pull or an
+# injected claim on top of it is what can push a 512 MB host over its limit. Heavy
+# requests wait here (bounded) instead. Set when no seeding is running, which is the
+# normal case: the corpus is baked into the image.
+_seeding_idle = threading.Event()
+_seeding_idle.set()
+SEED_WAIT_S = float(os.getenv("SEED_WAIT_S", "90"))
+
+
+def wait_for_seeding(timeout: float | None = None) -> bool:
+    """Block until boot seeding is finished. True if it is idle, False if the wait ran out.
+
+    A timeout is not an error: the caller carries on, just without having been spared
+    the overlap."""
+    return _seeding_idle.wait(SEED_WAIT_S if timeout is None else timeout)
+
+
+def _run_seeding() -> None:
+    try:
+        _seed_evidence_worker()
+    finally:
+        _seeding_idle.set()
+
 
 def _seed_evidence_worker():
     """Fill the RAG store from fact-check feeds. Never raises."""
@@ -80,7 +104,12 @@ def maybe_start_seeding() -> bool:
             return False
     except Exception:
         return False
-    threading.Thread(target=_seed_evidence_worker, name="evidence-seed", daemon=True).start()
+    _seeding_idle.clear()
+    try:
+        threading.Thread(target=_run_seeding, name="evidence-seed", daemon=True).start()
+    except Exception:
+        _seeding_idle.set()         # the thread never started: nothing to wait for
+        raise
     return True
 
 
@@ -149,6 +178,7 @@ def ingest_single_post(text: str = "", source: str = "manual", url: str = "", au
     searched for other places that carried the claim, so the chain has an
     earliest sighting to point at.
     """
+    wait_for_seeding()
     text = (text or "").strip()
     link = None
     posted = ""
@@ -451,6 +481,7 @@ def ingest_bulk(
     The social sources are off by default; set their flag to true
     once the matching API key is present in backend/.env.
     """
+    wait_for_seeding()
     posts = fetch_all_posts(
         include_news=include_news,
         include_youtube=include_youtube,
@@ -543,6 +574,9 @@ def _analyse_post(job: PullJob, post: dict, label: str):
 
 def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0) -> None:
     """The work of one pull: check DB, fetch + rank posts, run each through the agents."""
+    if not _seeding_idle.is_set():
+        job.set(phase="waiting for the evidence store to finish loading")
+        wait_for_seeding()
     job.set(phase="checking the database")
     if not _database_ready():
         raise PullError(
@@ -872,5 +906,6 @@ def create_claim(claim: str):
 # ─── Full workflow ────────────────────────────────────────────
 @app.post("/api/workflow/run")
 def run_workflow(text: str):
+    wait_for_seeding()
     result = misinformation_graph.invoke({"text": text})
     return result

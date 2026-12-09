@@ -2,6 +2,8 @@ import os
 
 import chromadb
 
+from storage.embedder import collection_kwargs
+
 
 client = chromadb.PersistentClient(
     # Configurable so a container can point this at a mounted volume.
@@ -11,7 +13,8 @@ client = chromadb.PersistentClient(
 
 
 collection = client.get_or_create_collection(
-    name="misinformation_knowledge"
+    name="misinformation_knowledge",
+    **collection_kwargs(),   # shared, memory-lean embedder (see storage/embedder.py)
 )
 
 

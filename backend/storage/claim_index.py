@@ -42,6 +42,8 @@ import os
 
 import chromadb
 
+from storage.embedder import collection_kwargs
+
 client = chromadb.PersistentClient(
     # Configurable so a container can point this at a mounted volume.
     # Defaults to the original relative path for local development.
@@ -49,7 +51,7 @@ client = chromadb.PersistentClient(
 )
 
 # Separate from the evidence collection - these are claims, not fact-checks.
-claim_collection = client.get_or_create_collection(name="claim_index")
+claim_collection = client.get_or_create_collection(name="claim_index", **collection_kwargs())
 
 MAX_DISTANCE = float(os.getenv("CLAIM_DEDUP_MAX_DISTANCE", "0.70"))
 

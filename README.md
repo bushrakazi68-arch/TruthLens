@@ -261,8 +261,10 @@ were set empirically, not assumed.
 | `SIGHTING_TIMEOUT_S` | `20` | Time budget for the sighting search; sources that are slow or rate-limited are skipped |
 | `SIGHTING_MAX` | `8` | Most sightings recorded per claim |
 | `SIGHTING_MIN_COVERAGE` | `0.45` | How much of the claim's wording a headline must cover to count as a sighting |
+| `LEAN_EMBEDDER` | `1` | One shared embedding session, run without a scratch arena and on one thread. Chroma's stock embedder reloads the ~90 MB model on every call, which pushes the process up ~140 MB each time; this matters on a 512 MB host. Same model, identical vectors. `0` restores Chroma's stock behaviour |
+| `SEED_WAIT_S` | `90` | While the evidence store is being seeded at boot (only when it is nearly empty), ingest, bulk pulls and workflow runs wait up to this many seconds for it to finish instead of running on top of it. Never an error: after the wait the request goes ahead |
 | `MAX_POST_AGE_DAYS` | `7` | How old a post may be and still count as live. YouTube is asked for newest-first inside this window, NewsAPI gets a matching `from` date, and every source is age-checked before analysis (undated posts are kept). `0` turns it off |
-| `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
+| `PULL_CLAIMS_PER_LANGUAGE` | `5` (`2` in the Docker image) | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
 | `PULL_MAX_TRIES_PER_LANGUAGE` | `10` | Most posts analysed for one language (so at most 40 per pull, about 7 minutes). A language whose posts are mostly ordinary news ends with fewer than 5 claims instead of running on |
 | `PULL_MAX_TOTAL` | `10` | Fixed-batch pulls only (`PULL_CLAIMS_PER_LANGUAGE=0`, or an explicit `max_total`): posts analysed per pull |
 | `PULL_LANGUAGE_QUOTA` | `te=3,hi=2,mr=1` | Fixed-batch pulls only: slots reserved per language so regional posts are not crowded out by higher-scoring English ones (capped at 60% of the batch; empty turns it off) |

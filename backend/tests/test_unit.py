@@ -766,6 +766,7 @@ class TestBackgroundSeeding(unittest.TestCase):
         cls.main = main
 
     def test_TC82_empty_store_starts_a_background_seeding_thread(self):
+        self.addCleanup(self.main._seeding_idle.set)   # the mocked thread never finishes seeding
         with mock.patch.object(self.main, "count_documents", return_value=0), \
              mock.patch.object(self.main.threading, "Thread") as thread, \
              mock.patch.dict(os.environ, {"SEED_ON_START": "1"}):

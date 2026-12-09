@@ -77,7 +77,8 @@ ENV CHROMA_PATH=/data/chroma_db \
     NODE_ENV=production \
     PORT=7860 \
     MALLOC_ARENA_MAX=2 \
-    OMP_NUM_THREADS=1
+    OMP_NUM_THREADS=1 \
+    PULL_CLAIMS_PER_LANGUAGE=2
 
 RUN mkdir -p /data/chroma_db && chown -R user:user /data /app /home/user
 
