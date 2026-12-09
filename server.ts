@@ -580,6 +580,16 @@ async function startServer() {
     }
   });
 
+  // ── Which language-model providers are in use (no secrets) ─
+  app.get('/api/llm/status', async (_req, res) => {
+    try {
+      res.json(await backendJson(`${BACKEND_URL}/api/llm/status`));
+    } catch (err) {
+      console.error('GET /api/llm/status →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
   // ── Diagnostics for the latest pull: where the time went, and why posts were dropped ─
   app.get('/api/ingest/report', async (_req, res) => {
     try {

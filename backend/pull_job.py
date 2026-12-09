@@ -47,7 +47,8 @@ class PullJob:
             # Diagnostics: where the time went, and why posts were rejected.
             # `timing` holds running sums; the snapshot turns them into averages.
             "timing": {"posts": 0, "total_s": 0.0, "llm_s": 0.0, "wait_s": 0.0,
-                       "llm_calls": 0, "rate_limited": 0, "nodes": {}},
+                       "llm_calls": 0, "rate_limited": 0, "fallback_s": 0.0,
+                       "fallback_calls": 0, "nodes": {}},
             "drop_reasons": {},   # {"not_misinformation": 14, "low_confidence_low_severity": 3}
             "drops": [],          # latest rejected posts with their reason (see report())
             "error": None,
@@ -87,9 +88,11 @@ class PullJob:
             "avg_post_s": avg(t["total_s"]),
             "avg_groq_s": avg(t["llm_s"]),            # inside Groq requests
             "avg_rate_limit_wait_s": avg(t["wait_s"]),  # sleeping between retries
+            "avg_fallback_s": avg(t["fallback_s"]),     # answered by the fallback provider
             # Everything else: Neo4j, vector search, embeddings, CPU.
-            "avg_other_s": avg(t["total_s"] - t["llm_s"] - t["wait_s"]),
+            "avg_other_s": avg(t["total_s"] - t["llm_s"] - t["wait_s"] - t["fallback_s"]),
             "groq_calls": t["llm_calls"],
+            "fallback_calls": t["fallback_calls"],
             "rate_limited": t["rate_limited"],
             "avg_node_s": {k: round(v[0] / v[1], 2) for k, v in t["nodes"].items()},
         }
@@ -121,6 +124,8 @@ class PullJob:
             t["wait_s"] += groq.get("wait_s", 0.0)
             t["llm_calls"] += groq.get("calls", 0)
             t["rate_limited"] += groq.get("rate_limited", 0)
+            t["fallback_s"] += groq.get("fallback_s", 0.0)
+            t["fallback_calls"] += groq.get("fallback_calls", 0)
             for name, secs in (result.get("timings") or {}).items():
                 acc = t["nodes"].setdefault(name, [0.0, 0])
                 acc[0] += secs

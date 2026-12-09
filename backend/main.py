@@ -342,10 +342,11 @@ def _analyse_post(job: PullJob, post: dict, label: str):
 
     job.record_post(post.get("language", ""), post, result, elapsed, groq)
     status = result.get("detection_status", "?")
-    other = elapsed - groq["call_s"] - groq["wait_s"]
+    other = elapsed - groq["call_s"] - groq["wait_s"] - groq["fallback_s"]
     print(
         f"[pull] {label} {status.upper():15s} total={elapsed:5.1f}s "
         f"groq={groq['call_s']:4.1f}s ({int(groq['calls'])} calls) "
+        f"fallback={groq['fallback_s']:4.1f}s ({int(groq['fallback_calls'])} calls) "
         f"ratelimit_wait={groq['wait_s']:4.1f}s other={other:4.1f}s "
         f"nodes={result.get('timings', {})}"
         + (f" | DROPPED: {result.get('detection_drop_reason')}" if status == "dropped" else "")
@@ -450,6 +451,14 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> Non
                 st["kept"] += 1
                 job.bump("kept")
             job.set(by_language={k: dict(v) for k, v in stats.items()})
+
+
+@app.get("/api/llm/status")
+def llm_status():
+    """Which language-model providers are in use: the primary (Groq), whether a
+    fallback is configured, whether the primary is currently paused because its quota
+    ran out, and running call totals. Contains no keys."""
+    return groq_llm.llm_status()
 
 
 @app.get("/api/ingest/report")
