@@ -46,7 +46,7 @@ def _reasoning_kwargs(model: str) -> dict:
 # changes: Groq alone, as before. Google's REST API is called directly, so no
 # extra package is needed.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest").strip()
 GEMINI_TIMEOUT_S = 40
 # A Groq wait longer than this (seconds) switches to the fallback instead of sleeping.
 FALLBACK_AFTER_WAIT_S = float(os.getenv("LLM_FALLBACK_AFTER_WAIT_S", "15"))

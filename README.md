@@ -231,7 +231,7 @@ were set empirically, not assumed.
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
 | `GEMINI_API_KEY` | _(unset)_ | Optional **fallback provider**. When Groq's daily quota runs out (it answers "try again in 2m45s" or longer), Gemini answers instead and Groq is skipped until its quota is back. Free key: https://aistudio.google.com/apikey. Unset = Groq only |
-| `GEMINI_MODEL` | `gemini-2.5-flash-lite` | Which Gemini model the fallback uses. `python check_llm.py --models` lists what your key can call |
+| `GEMINI_MODEL` | `gemini-flash-lite-latest` | Which Gemini model the fallback uses. `python check_llm.py --models` lists what your key can call |
 | `LLM_FALLBACK_AFTER_WAIT_S` | `15` | A Groq wait longer than this many seconds switches to the fallback; shorter per-minute waits are slept through |
 | `GROQ_REASONING_EFFORT` | `low` | How long the gpt-oss model thinks before answering (`low`, `medium`, `high`). Thinking counts as output tokens: at `medium`, 67-90% of a detector answer was hidden reasoning. Any other value sends no setting; ignored for other models |
 | `MAX_POST_AGE_DAYS` | `7` | How old a post may be and still count as live. YouTube is asked for newest-first inside this window, NewsAPI gets a matching `from` date, and every source is age-checked before analysis (undated posts are kept). `0` turns it off |
