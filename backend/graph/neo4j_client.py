@@ -15,10 +15,36 @@ NEO4J_USERNAME = os.getenv("NEO4J_USERNAME")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 
 
-driver = GraphDatabase.driver(
-    NEO4J_URI,
-    auth=(NEO4J_USERNAME, NEO4J_PASSWORD)
-)
+def _build_driver():
+    """Create the Neo4j driver.
+
+    Aura serves a certificate issued by SSL.com. Some machines (notably Windows PCs whose
+    root-certificate store is out of date) do not trust that root and fail with "self signed
+    certificate in certificate chain". For TLS URIs (neo4j+s / bolt+s) we therefore verify
+    against the certifi CA bundle instead of the operating-system store. Verification stays
+    ON - this only changes which trusted roots are used. If certifi is missing, or the URI is
+    not a TLS one (e.g. a local bolt://), the driver is created exactly as before.
+    """
+    auth = (NEO4J_USERNAME, NEO4J_PASSWORD)
+    uri = NEO4J_URI or ""
+    scheme, sep, rest = uri.partition("://")
+    if sep and scheme in ("neo4j+s", "bolt+s"):
+        try:
+            import certifi
+            from neo4j import TrustCustomCAs
+
+            return GraphDatabase.driver(
+                f"{scheme[:-2]}://{rest}",  # neo4j+s -> neo4j, bolt+s -> bolt
+                auth=auth,
+                encrypted=True,
+                trusted_certificates=TrustCustomCAs(certifi.where()),
+            )
+        except ImportError:
+            pass
+    return GraphDatabase.driver(NEO4J_URI, auth=auth)
+
+
+driver = _build_driver()
 
 
 # ---------------------------------------------------------------- audit chain
