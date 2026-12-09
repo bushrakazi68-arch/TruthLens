@@ -1,64 +1,172 @@
-import React from 'react';
-import { Activity, ShieldCheck, Sun, Moon } from 'lucide-react';
-import { useTheme } from '../context/ThemeContext';
+import React, { useState, useRef, useEffect } from 'react';
+import { ChevronDown, ArrowRight } from 'lucide-react';
+import { MainAppPage } from '../types';
+import { TruthLensEyeMark } from './GlassIcons3D';
 
 interface FeedNavbarProps {
-  onOpenAppView?: () => void;
+  onSelectPage: (page: MainAppPage) => void;
 }
 
-export const FeedNavbar: React.FC<FeedNavbarProps> = ({ onOpenAppView }) => {
-  return (
-    <header className="fixed top-0 left-0 right-0 z-40 px-6 py-4 md:px-12 md:py-6 flex items-center justify-between backdrop-blur-md bg-[#0A0F1E]/60 border-b border-white/5 transition-all">
-      {/* Brand Mark */}
-      <a href="#hero" className="flex items-center gap-3.5 group cursor-pointer">
-        <div className="relative flex items-center justify-center">
-          <img
-            src="/logo.png"
-            alt="TruthLens Logo"
-            className="w-9 h-9 md:w-10 md:h-10 object-contain drop-shadow-[0_0_12px_rgba(23,195,160,0.4)] group-hover:scale-105 transition-transform"
-          />
-          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#17C3A0] rounded-full animate-ping opacity-75" />
-          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#17C3A0] rounded-full" />
-        </div>
-        <div className="flex flex-col">
-          <span className="font-editorial text-xl md:text-2xl font-bold tracking-tight text-[#F5F6FA] group-hover:text-[#17C3A0] transition-colors">
-            TruthLens
-          </span>
-          <span className="text-[9px] font-sans-display tracking-[0.2em] text-[#9AA3B2] uppercase font-semibold">
-            Agentic AI Ecosystem
-          </span>
-        </div>
-      </a>
+export const FeedNavbar: React.FC<FeedNavbarProps> = ({ onSelectPage }) => {
+  const [openMenu, setOpenMenu] = useState<'product' | 'intelligence' | null>(null);
+  const navRef = useRef<HTMLDivElement | null>(null);
 
-      {/* Action Controls */}
-      <div className="flex items-center gap-4">
-        <ThemeToggle />
-        {onOpenAppView && (
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const productItems: Array<{ label: string; desc: string; page: MainAppPage }> = [
+    { label: 'Dashboard', desc: 'KPI telemetry, claim velocity & severity split', page: 'dashboard' },
+    { label: 'Live Claims', desc: 'Real-time ingested signal stream & filters', page: 'live_claims' },
+    { label: 'Counter Narrative', desc: 'Evidence-grounded rebuttal & review gate', page: 'counter_narrative' },
+  ];
+
+  const intelligenceItems: Array<{ label: string; desc: string; page: MainAppPage }> = [
+    { label: 'Investigation', desc: 'Canonical clustering & origin graph tracing', page: 'investigation' },
+    { label: 'Spread Intelligence', desc: 'SEIR propagation risk & 6h reach curves', page: 'spread_intelligence' },
+    { label: 'Evidence Review', desc: 'ChromaDB verified fact-check corpus', page: 'evidence_review' },
+  ];
+
+  const scrollToSection = (id: string) => {
+    setOpenMenu(null);
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  return (
+    <header
+      ref={navRef}
+      className="sticky top-0 z-40 w-full border-b border-white/[0.08] bg-[#040B10]/85 backdrop-blur-md"
+    >
+      <div className="max-w-[1320px] mx-auto px-5 sm:px-8 h-[72px] flex items-center justify-between gap-4">
+        {/* Left: Brand + Tagline */}
+        <div className="flex items-center min-w-0">
           <button
-            onClick={onOpenAppView}
-            className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-full border border-[#17C3A0]/30 hover:border-[#17C3A0] bg-[#17C3A0]/10 hover:bg-[#17C3A0]/20 text-[#17C3A0] font-sans-display text-xs font-bold transition-all cursor-pointer shadow-sm shadow-[#17C3A0]/10"
+            type="button"
+            onClick={() => onSelectPage('home')}
+            className="flex items-center gap-2.5 cursor-pointer focus:outline-none"
           >
-            <Activity size={14} className="animate-pulse" />
-            <span>Operator Dashboard</span>
+            <TruthLensEyeMark className="w-8 h-8 shrink-0" />
+            <span className="text-[19px] font-bold tracking-tight text-white">
+              Truth<span className="text-[#14E6B8]">Lens</span>
+            </span>
           </button>
-        )}
+          <span className="hidden md:inline-block h-5 w-px bg-white/15 mx-4 shrink-0" />
+          <span className="hidden md:inline-block text-[13.5px] font-normal text-[#9DB3C2] truncate">
+            Misinformation Intelligence Platform
+          </span>
+        </div>
+
+        {/* Center Navigation */}
+        <nav className="hidden lg:flex items-center gap-8 text-[14px] font-medium text-[#D5E2EC]">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'product' ? null : 'product'))}
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-2"
+            >
+              <span>Product</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#9DB3C2] transition-transform ${
+                  openMenu === 'product' ? 'rotate-180 text-[#14E6B8]' : ''
+                }`}
+              />
+            </button>
+            {openMenu === 'product' && (
+              <div className="absolute left-0 top-full mt-1.5 w-72 rounded-xl hero-glass-card p-2 shadow-2xl z-50">
+                {productItems.map((item) => (
+                  <button
+                    key={item.page}
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onSelectPage(item.page);
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  >
+                    <div className="text-[13px] font-semibold text-white">{item.label}</div>
+                    <div className="text-[11.5px] text-[#8EA6B7] mt-0.5">{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'intelligence' ? null : 'intelligence'))}
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-2"
+            >
+              <span>Intelligence</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#9DB3C2] transition-transform ${
+                  openMenu === 'intelligence' ? 'rotate-180 text-[#14E6B8]' : ''
+                }`}
+              />
+            </button>
+            {openMenu === 'intelligence' && (
+              <div className="absolute left-0 top-full mt-1.5 w-72 rounded-xl hero-glass-card p-2 shadow-2xl z-50">
+                {intelligenceItems.map((item) => (
+                  <button
+                    key={item.page}
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onSelectPage(item.page);
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  >
+                    <div className="text-[13px] font-semibold text-white">{item.label}</div>
+                    <div className="text-[11.5px] text-[#8EA6B7] mt-0.5">{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => scrollToSection('methodology')}
+            className="hover:text-white transition-colors cursor-pointer py-2"
+          >
+            Methodology
+          </button>
+
+          <button
+            type="button"
+            onClick={() => scrollToSection('about')}
+            className="hover:text-white transition-colors cursor-pointer py-2"
+          >
+            About
+          </button>
+        </nav>
+
+        {/* Right: Single Primary Launch CTA + Subtle Console Link */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => onSelectPage('dashboard')}
+            className="hidden sm:inline-flex px-4 py-2 rounded-lg text-[13.5px] font-medium text-[#CBD9E2] hover:text-white border border-white/15 hover:border-white/30 bg-white/[0.02] transition-colors cursor-pointer"
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectPage('dashboard')}
+            className="px-4.5 py-2 rounded-lg text-[13.5px] font-semibold bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] inline-flex items-center gap-1.5 shadow-[0_0_24px_-6px_rgba(20,230,184,0.45)] transition-all cursor-pointer"
+          >
+            <span>Get started</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </header>
-  );
-};
-
-/** Dark <-> light switch. Reads and writes the existing ThemeProvider. */
-const ThemeToggle: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
-  const isDark = theme === 'dark';
-  return (
-    <button
-      onClick={toggleTheme}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="p-2 rounded-full border border-white/15 hover:border-[#17C3A0] bg-white/5 hover:bg-white/10 text-[#F5F6FA] transition-all cursor-pointer"
-    >
-      {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-    </button>
   );
 };

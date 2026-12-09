@@ -48,18 +48,18 @@ export const AuditChainBadge: React.FC<{ claimId: string }> = ({ claimId }) => {
 
   if (phase === 'loading') {
     return (
-      <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-        Verifying audit chain…
+      <div className="inline-flex items-center gap-1.5 text-[11px] font-mono-code text-[var(--text-muted)]">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        <span>Verifying audit chain...</span>
       </div>
     );
   }
 
   if (phase === 'error' || !data) {
     return (
-      <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
+      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[11px] font-mono-code text-[var(--text-muted)]">
         <ShieldQuestion className="w-3.5 h-3.5" />
-        Chain integrity unavailable — backend unreachable.
+        <span>Audit chain unavailable</span>
       </div>
     );
   }
@@ -67,20 +67,20 @@ export const AuditChainBadge: React.FC<{ claimId: string }> = ({ claimId }) => {
   const tone = {
     intact: {
       Icon: ShieldCheck,
-      ring: 'border-emerald-500/40 bg-emerald-500/10',
-      text: 'text-emerald-300',
-      label: 'Audit chain verified',
+      ring: 'border-[#14E6B8]/40 bg-[#14E6B8]/10',
+      text: 'text-[#14E6B8]',
+      label: 'Audit Verified',
     },
     broken: {
       Icon: ShieldAlert,
-      ring: 'border-red-500/50 bg-red-500/10',
-      text: 'text-red-300',
-      label: 'Audit chain BROKEN',
+      ring: 'border-rose-500/50 bg-rose-500/10',
+      text: 'text-rose-400',
+      label: 'Audit BROKEN',
     },
     not_chained: {
       Icon: ShieldQuestion,
-      ring: 'border-slate-500/40 bg-slate-500/10',
-      text: 'text-slate-300',
+      ring: 'border-[var(--border-subtle)] bg-[var(--bg-sunken)]',
+      text: 'text-[var(--text-muted)]',
       label: 'Not chained',
     },
   }[data.status];
@@ -88,28 +88,21 @@ export const AuditChainBadge: React.FC<{ claimId: string }> = ({ claimId }) => {
   const { Icon } = tone;
 
   return (
-    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-3 ${tone.ring}`}>
-      <span className={`flex items-center gap-2 text-sm font-bold ${tone.text}`}>
-        <Icon className="w-4 h-4" />
+    <div className={`inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border px-3 py-1.5 ${tone.ring}`}>
+      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${tone.text}`}>
+        <Icon className="w-3.5 h-3.5" />
         {tone.label}
       </span>
 
       {data.status === 'intact' && (
-        <span className="text-[11px] font-mono text-slate-400">
-          {data.events_chained} events · SHA-256 · tip{' '}
-          <b className="text-slate-200">{data.tip_hash?.slice(0, 16)}…</b>
+        <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
+          {data.events_chained} events · {data.tip_hash?.slice(0, 12)}…
         </span>
       )}
 
       {data.status === 'broken' && (
-        <span className="text-[11px] font-mono text-red-300/90">
-          Event #{data.broken_at_seq}: {data.reason}
-        </span>
-      )}
-
-      {data.status === 'not_chained' && (
-        <span className="text-[11px] font-mono text-slate-400">
-          {data.events_unchained_legacy} event(s) predate integrity checking — nothing to verify.
+        <span className="text-[11px] font-mono-code text-rose-300">
+          #{data.broken_at_seq}: {data.reason}
         </span>
       )}
     </div>

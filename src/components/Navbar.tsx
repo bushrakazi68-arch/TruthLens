@@ -1,182 +1,324 @@
 import React, { useState } from 'react';
-import { MainAppPage, SystemMetrics } from '../types';
-import { Activity, Download, FileText, GitBranch, Loader2, Menu, Moon, Play, Search, Sun, X } from 'lucide-react';
+import {
+  LayoutGrid,
+  FileText,
+  Search,
+  Share2,
+  ClipboardCheck,
+  Shield,
+  Settings,
+  RefreshCw,
+  Plus,
+  Bell,
+  Moon,
+  Sun,
+  X,
+  Menu,
+} from 'lucide-react';
+import { MainAppPage } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { LANGUAGES } from '../i18n/translations';
+import { TruthLensEyeMark } from './GlassIcons3D';
 
-interface NavbarProps {
+interface SidebarNavProps {
   activePage: MainAppPage;
-  setActivePage: (p: MainAppPage) => void;
-  metrics: SystemMetrics;
-  onOpenIngestModal?: () => void;
-  onPullLive?: () => void;
-  isProcessing?: boolean;
-  /** Progress text shown on the button while a pull runs, e.g. "3/10". */
-  pullStatus?: string;
+  setPage: (page: MainAppPage) => void;
+  backendOnline: boolean;
+  claimsCount: number;
+  evidenceCount: number;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({
+interface TopSearchHeaderProps {
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  pendingReviewCount: number;
+  isSyncing: boolean;
+  /** Progress text shown beside the sync icon while a pull runs, e.g. "3/10". */
+  pullStatus?: string;
+  onPullLive: () => void;
+  onOpenPage: (page: MainAppPage) => void;
+  onOpenMobileNav: () => void;
+  onOpenIngestModal: () => void;
+}
+
+const NAV_ITEMS: Array<{
+  id: MainAppPage;
+  labelKey: string;
+  fallback: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'dashboard', labelKey: 'nav.dashboard', fallback: 'Dashboard', icon: LayoutGrid },
+  { id: 'live_claims', labelKey: 'nav.liveClaims', fallback: 'Live Claims', icon: FileText },
+  { id: 'investigation', labelKey: 'nav.investigation', fallback: 'Investigation', icon: Search },
+  {
+    id: 'spread_intelligence',
+    labelKey: 'nav.spread',
+    fallback: 'Spread Intelligence',
+    icon: Share2,
+  },
+  {
+    id: 'evidence_review',
+    labelKey: 'nav.evidence',
+    fallback: 'Evidence Review',
+    icon: ClipboardCheck,
+  },
+  {
+    id: 'counter_narrative',
+    labelKey: 'nav.counterNarrative',
+    fallback: 'Counter Narrative',
+    icon: Shield,
+  },
+];
+
+export const SidebarNav: React.FC<SidebarNavProps> = ({
   activePage,
-  setActivePage,
-  metrics,
-  onOpenIngestModal,
-  onPullLive,
-  isProcessing,
-  pullStatus,
+  setPage,
+  backendOnline,
+  claimsCount,
+  evidenceCount,
+  mobileOpen,
+  onCloseMobile,
 }) => {
-  const [open, setOpen] = useState(false);
-  const { t } = useLanguage();
-  const tabs: Array<{ id: MainAppPage; label: string; icon: React.ReactNode }> = [
-    { id: 'dashboard', label: t('nav.dashboard'), icon: <Activity className="w-3.5 h-3.5" /> },
-    { id: 'live_claims', label: t('nav.liveClaims'), icon: <Search className="w-3.5 h-3.5" /> },
-    { id: 'investigation', label: t('nav.investigation'), icon: <Search className="w-3.5 h-3.5" /> },
-    { id: 'spread_intelligence', label: t('nav.spread'), icon: <GitBranch className="w-3.5 h-3.5" /> },
-    { id: 'evidence_review', label: t('nav.evidence'), icon: <FileText className="w-3.5 h-3.5" /> },
-    { id: 'counter_narrative', label: t('nav.counterNarrative'), icon: <FileText className="w-3.5 h-3.5" /> },
-  ];
+  const { theme, toggleTheme } = useTheme();
+  const { lang, setLang, t } = useLanguage();
+  const [showSettings, setShowSettings] = useState(false);
 
-  return (
-    <nav className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-md sticky top-0 z-50">
-      <div className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between min-h-16 py-2 gap-x-3 gap-y-2">
-          <button className="flex items-center gap-3 group" onClick={() => setActivePage('home')}>
-            <div className="relative flex items-center justify-center">
-              <img
-                src="/logo.png"
-                alt="TruthLens Logo"
-                className="w-9 h-9 md:w-10 md:h-10 object-contain drop-shadow-[0_0_12px_rgba(23,195,160,0.4)] group-hover:scale-105 transition-transform"
+  const selectPage = (p: MainAppPage) => {
+    setPage(p);
+    onCloseMobile();
+  };
+
+  const sidebarBody = (
+    <aside className="w-[235px] h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
+      {/* Brand header */}
+      <div className="h-[68px] px-5 flex items-center justify-between shrink-0">
+        <button
+          type="button"
+          onClick={() => selectPage('home')}
+          className="flex items-center gap-2.5 cursor-pointer focus:outline-none"
+          title="Return to TruthLens home"
+        >
+          <TruthLensEyeMark className="w-7 h-7 shrink-0" />
+          <span className="text-[18px] font-bold tracking-tight text-[var(--page-fg)]">
+            Truth<span className="text-[var(--accent-primary)]">Lens</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="lg:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--page-fg)]"
+          aria-label="Close navigation"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Main 6 Workspace Tabs */}
+      <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto" aria-label="Workspace sections">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive = activePage === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectPage(item.id)}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer text-left border ${
+                isActive
+                  ? 'bg-[#14E6B8]/12 border-[#14E6B8]/35 text-[var(--page-fg)] shadow-[inset_3px_0_0_#14E6B8]'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--page-fg)] hover:bg-white/[0.04]'
+              }`}
+            >
+              <Icon
+                className={`w-[17px] h-[17px] shrink-0 ${
+                  isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                }`}
               />
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#17C3A0] rounded-full animate-ping opacity-75" />
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#17C3A0] rounded-full" />
-            </div>
-            <div className="text-left flex flex-col">
-              <span className="font-editorial text-xl md:text-2xl font-bold tracking-tight text-[#F5F6FA] group-hover:text-[#17C3A0] transition-colors leading-none">
-                TruthLens
-              </span>
-              <span className="text-[9px] font-sans-display tracking-[0.2em] text-[#9AA3B2] uppercase font-semibold mt-1">
-                {t('nav.tagline')}
-              </span>
-            </div>
-          </button>
+              <span className="truncate">{t(item.labelKey) || item.fallback}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-          <div className="hidden xl:flex items-center gap-1 flex-1 justify-center">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActivePage(tab.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[10px] font-bold tracking-[0.12em] uppercase transition-all ${
-                  activePage === tab.id
-                    ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden md:block text-[10px] font-mono text-slate-500 mr-1">
-              {t('nav.queue')} {metrics.gatedReviewQueueLength}
+      {/* Bottom Settings + Light/Dark Pill Switch */}
+      <div className="px-4 pb-5 pt-3 border-t border-[var(--border-subtle)] space-y-3 shrink-0 relative">
+        {showSettings && (
+          <div className="mb-2 p-3 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-subtle)] text-[11.5px] space-y-2.5 shadow-xl">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-muted)]">Backend API</span>
+                <span className={backendOnline ? 'text-[#14E6B8] font-medium' : 'text-amber-400 font-medium'}>
+                  {backendOnline ? 'Online' : 'Offline'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-muted)]">Tracked Claims</span>
+                <span className="font-mono-code text-[var(--page-fg)]">{claimsCount}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-muted)]">Indexed Docs</span>
+                <span className="font-mono-code text-[var(--page-fg)]">{evidenceCount}</span>
+              </div>
             </div>
-            <LanguageSwitcher />
-            <ThemeToggle />
-            <button
-              onClick={onPullLive}
-              disabled={isProcessing}
-              title="Fetch fresh posts from NewsAPI, YouTube and RSS, then run the pipeline"
-              className="flex items-center gap-2 px-3 py-2 rounded-md font-bold text-[10px] tracking-[0.14em] uppercase border border-emerald-400/50 text-emerald-300 hover:bg-emerald-400 hover:text-slate-950 transition-all disabled:opacity-50"
-            >
-              {isProcessing ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Download className="w-3 h-3" />
-              )}
-              {isProcessing
-                ? pullStatus
-                  ? `${t('nav.pulling')} ${pullStatus}`
-                  : t('nav.pulling')
-                : t('nav.pullLive')}
-            </button>
-            <button
-              onClick={onOpenIngestModal}
-              disabled={isProcessing}
-              className="flex items-center gap-2 px-3 py-2 rounded-md font-bold text-[10px] tracking-[0.14em] uppercase border border-cyan-400/50 text-cyan-300 hover:bg-cyan-400 hover:text-slate-950 transition-all disabled:opacity-50"
-            >
-              <Play className="w-3 h-3" />
-              {t('nav.injectSignal')}
-            </button>
-            <button className="xl:hidden p-2 text-slate-300" onClick={() => setOpen(!open)}>
-              {open ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
-        {open && (
-          <div className="xl:hidden pb-3 grid grid-cols-2 gap-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setActivePage(tab.id);
-                  setOpen(false);
-                }}
-                className={`text-left px-3 py-2 rounded-md text-xs ${
-                  activePage === tab.id ? 'bg-cyan-950 text-cyan-300' : 'text-slate-400'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+
+            <div className="flex items-center rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-0.5">
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => setLang(l.code)}
+                  className={`flex-1 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    lang === l.code
+                      ? 'bg-[#14E6B8]/18 text-[var(--accent-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--page-fg)]'
+                  }`}
+                >
+                  {l.native}
+                </button>
+              ))}
+            </div>
           </div>
         )}
+
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setShowSettings((v) => !v)}
+            className="inline-flex items-center gap-2.5 text-[13.5px] font-medium text-[var(--text-muted)] hover:text-[var(--page-fg)] transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+            <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            role="switch"
+            aria-checked={theme === 'light'}
+            aria-label="Toggle color theme"
+            className={`relative w-12 h-6 rounded-full border transition-colors cursor-pointer flex items-center px-1 ${
+              theme === 'dark'
+                ? 'bg-[#0C222D] border-[#14E6B8]/40 justify-start'
+                : 'bg-[#E2ECF2] border-[#B8C8D4] justify-end'
+            }`}
+          >
+            <span className="w-4.5 h-4.5 rounded-full bg-[#14E6B8] text-[#04211A] flex items-center justify-center shadow-sm">
+              {theme === 'dark' ? <Moon className="w-2.5 h-2.5" /> : <Sun className="w-2.5 h-2.5" />}
+            </span>
+          </button>
+        </div>
       </div>
-    </nav>
+    </aside>
+  );
+
+  return (
+    <>
+      <div className="hidden lg:block shrink-0 sticky top-0 h-screen">{sidebarBody}</div>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={onCloseMobile} />
+          <div className="relative z-10 h-full">{sidebarBody}</div>
+        </div>
+      )}
+    </>
   );
 };
 
-/** Dark <-> light switch. Reads and writes the existing ThemeProvider. */
-const ThemeToggle: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
-  const isDark = theme === 'dark';
+export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
+  searchQuery,
+  setSearchQuery,
+  pendingReviewCount,
+  isSyncing,
+  pullStatus,
+  onPullLive,
+  onOpenPage,
+  onOpenMobileNav,
+  onOpenIngestModal,
+}) => {
   return (
-    <button
-      onClick={toggleTheme}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="p-2 rounded-md text-slate-400 hover:text-cyan-300 border border-transparent hover:border-cyan-500/40 transition-all"
-    >
-      {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-    </button>
-  );
-};
-
-
-/** Three-way language selector. Persists via LanguageContext. */
-const LanguageSwitcher: React.FC = () => {
-  const { lang, setLang } = useLanguage();
-  return (
-    <div
-      className="flex items-center rounded-md border border-slate-600/50 overflow-hidden"
-      role="group"
-      aria-label="Language"
-    >
-      {LANGUAGES.map((l) => (
+    <header className="sticky top-0 z-30 h-[68px] w-full bg-[var(--bg-sidebar)]/90 backdrop-blur-md border-b border-[var(--border-subtle)] px-4 sm:px-8 flex items-center justify-between gap-4">
+      <div className="flex items-center gap-3 flex-1 min-w-0">
         <button
-          key={l.code}
-          onClick={() => setLang(l.code)}
-          title={l.label}
-          aria-pressed={lang === l.code}
-          className={`px-2 py-1.5 text-[10px] font-bold transition-colors ${
-            lang === l.code
-              ? 'bg-cyan-500/20 text-cyan-300'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
+          type="button"
+          onClick={onOpenMobileNav}
+          className="lg:hidden p-2 rounded-lg border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--page-fg)] cursor-pointer"
+          aria-label="Open navigation menu"
         >
-          {l.native}
+          <Menu className="w-4 h-4" />
         </button>
-      ))}
-    </div>
+
+        {/* Global Search Filter Bar */}
+        <div className="relative w-full max-w-[540px]">
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search claims, sources or keywords..."
+            className="w-full h-10 pl-10 pr-8 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] focus:border-[#14E6B8]/55 focus:outline-none text-[13px] text-[var(--page-fg)] placeholder:text-[var(--text-muted)] transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--page-fg)] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Minimal High-Signal Header Controls (Sync + Submit Claim + Notification Queue) */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onPullLive}
+          disabled={isSyncing}
+          className="inline-flex items-center gap-1.5 p-2 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[#14E6B8] transition-colors cursor-pointer disabled:opacity-55"
+          title="Fetch fresh posts from NewsAPI, YouTube and RSS, then run the pipeline"
+          aria-label="Pull live claims"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[#14E6B8]' : ''}`} />
+          {isSyncing && pullStatus ? (
+            <span className="max-w-[130px] truncate text-[11px] font-mono-code text-[#14E6B8]">{pullStatus}</span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenIngestModal}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Submit Claim</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenPage('evidence_review')}
+          className="relative p-2 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--page-fg)] transition-colors cursor-pointer"
+          title={
+            pendingReviewCount > 0
+              ? `${pendingReviewCount} claims awaiting review`
+              : 'Evidence review queue'
+          }
+          aria-label="Review queue notifications"
+        >
+          <Bell className="w-4 h-4" />
+          {pendingReviewCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#14E6B8] text-[#04211A] text-[10px] font-bold flex items-center justify-center">
+              {pendingReviewCount}
+            </span>
+          )}
+        </button>
+      </div>
+    </header>
   );
 };

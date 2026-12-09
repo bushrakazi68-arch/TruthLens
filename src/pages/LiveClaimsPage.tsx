@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } from '../types';
-import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageBadge, OriginalPost } from '../components/LanguageBadge';
 import { LANGUAGES } from '../i18n/translations';
-import { formatReach, reviewLabel, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
+import { reviewLabel, severityOf } from '../lib/ui';
 import {
   ClaimFilters,
   NO_FILTERS,
@@ -22,79 +21,89 @@ import {
   sortClaims,
 } from '../lib/claimFilters';
 
-export const LiveClaimsPage = ({
-  incidents,
-  setCurrentIncidentId,
-  setPage,
-}: {
+interface LiveClaimsPageProps {
   incidents: IncidentClaim[];
-  currentIncident: IncidentClaim;
+  currentIncident?: IncidentClaim;
   setCurrentIncidentId: (id: string) => void;
   setPage: (p: MainAppPage) => void;
+  /** Text typed in the global search box in the header. Combined with the filters below. */
+  searchQuery?: string;
+}
+
+function relativeTimeLabel(tsRaw?: string): string {
+  if (!tsRaw) return 'Recently';
+  const ts = Date.parse(tsRaw);
+  if (Number.isNaN(ts)) return tsRaw;
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin} min ago`;
+  const hrs = Math.round(diffMin / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
+  incidents,
+  currentIncident,
+  setCurrentIncidentId,
+  setPage,
+  searchQuery = '',
 }) => {
-  const { t, td } = useLanguage();
+  const { td } = useLanguage();
   const [filters, setFilters] = useState<ClaimFilters>(NO_FILTERS);
   const [sort, setSort] = useState<SortKey>('recent');
   const setFilter = <K extends keyof ClaimFilters>(key: K, value: ClaimFilters[K]) =>
     setFilters((f) => ({ ...f, [key]: value }));
 
+  // The header's search box is the one search; it joins the dropdown filters.
+  const active = useMemo<ClaimFilters>(() => ({ ...filters, query: searchQuery }), [filters, searchQuery]);
+
   const filtered = useMemo(
-    () => sortClaims(applyFilters(incidents, filters), sort),
-    [incidents, filters, sort],
+    () => sortClaims(applyFilters(incidents, active), sort),
+    [incidents, active, sort],
   );
 
   // Each row's counts reflect every OTHER active filter and the search, so a number
   // always matches what you would see after clicking it.
-  const languageCounts = useMemo(() => facetCounts(incidents, filters, 'language', claimLanguage), [incidents, filters]);
-  const domainCounts = useMemo(() => facetCounts(incidents, filters, 'domain', claimDomain), [incidents, filters]);
-  const severityCounts = useMemo(() => facetCounts(incidents, filters, 'severity', severityOf), [incidents, filters]);
-  const reviewCounts = useMemo(() => facetCounts(incidents, filters, 'review', claimReview), [incidents, filters]);
+  const languageCounts = useMemo(() => facetCounts(incidents, active, 'language', claimLanguage), [incidents, active]);
+  const domainCounts = useMemo(() => facetCounts(incidents, active, 'domain', claimDomain), [incidents, active]);
+  const severityCounts = useMemo(() => facetCounts(incidents, active, 'severity', severityOf), [incidents, active]);
+  const reviewCounts = useMemo(() => facetCounts(incidents, active, 'review', claimReview), [incidents, active]);
   const total = (m: Map<string, number>) => [...m.values()].reduce((a, n) => a + n, 0);
+  const count = (m: Map<string, number>, key: string) => m.get(key) ?? 0;
 
-  // Domains that exist in the data at all, so choosing one never makes its chip vanish.
+  // Domains that exist in the data at all, so choosing one never makes its option vanish.
   const presentDomains = useMemo(() => new Set(incidents.map(claimDomain)), [incidents]);
-  const filtering = hasActiveFilters(filters);
+  const filtering = hasActiveFilters(active);
+  const clearAll = () => setFilters(NO_FILTERS);
 
-  const selectClass = (active: boolean) =>
-    `w-full bg-slate-950 border rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 ${
-      active ? 'border-cyan-500/70' : 'border-slate-700'
+  const selectClass = (isActive: boolean) =>
+    `w-full appearance-none pl-3 pr-8 py-2 rounded-lg bg-[var(--bg-surface)] border text-xs font-medium text-[var(--page-fg)] focus:outline-none focus:border-[#14E6B8]/60 cursor-pointer ${
+      isActive ? 'border-[#14E6B8]/60' : 'border-[var(--border-subtle)]'
     }`;
   const field = (label: string, control: React.ReactNode) => (
     <label className="block min-w-0">
-      <span className="block text-[10px] uppercase tracking-widest text-slate-500 mb-1">{label}</span>
-      {control}
+      <span className="block text-[10.5px] font-medium text-[var(--text-muted)] mb-1">{label}</span>
+      <div className="relative">
+        {control}
+        <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      </div>
     </label>
   );
-  const count = (m: Map<string, number>, key: string) => m.get(key) ?? 0;
 
   return (
-    <div className="space-y-6">
-      <PageHeader kicker={t('claims.kicker')} title={t('claims.title')} live subtitle={t('claims.subtitle')} />
-      <div className="space-y-3">
-        <div className="relative max-w-2xl">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-          <input
-            type="text"
-            value={filters.query}
-            onChange={(e) => setFilter('query', e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setFilter('query', '')}
-            placeholder="Search claims, original posts, sources, keywords…"
-            aria-label="Search claims"
-            className="w-full bg-slate-950 border border-slate-700 rounded-md pl-9 pr-9 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
-          />
-          {filters.query && (
-            <button
-              type="button"
-              onClick={() => setFilter('query', '')}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-200"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+    <div className="space-y-5">
+      {/* Page Title */}
+      <div>
+        <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">Live Claims</h1>
+        <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+          Real-time detected claims from multiple sources
+        </p>
+      </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Filters: language, domain, severity, status, sort. Search is the header's search box. */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-3">
           {field(
             'Language',
             <select
@@ -175,81 +184,122 @@ export const LiveClaimsPage = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-xs text-slate-500" aria-live="polite">
-            Showing <b className="text-slate-300">{filtered.length}</b> of {incidents.length} claims
+          <p className="text-xs text-[var(--text-muted)]" aria-live="polite">
+            Showing <b className="text-[var(--page-fg)]">{filtered.length}</b> of {incidents.length} claims
           </p>
           {filtering && (
             <button
               type="button"
-              onClick={() => setFilters(NO_FILTERS)}
-              className="px-3 py-1.5 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
+              onClick={clearAll}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--page-fg)] hover:border-[#14E6B8]/55 cursor-pointer"
             >
               Clear all filters
             </button>
           )}
         </div>
       </div>
-      <div className="grid gap-4">
-        {filtered.length === 0 && (
-          <div className="premium-card p-10 text-center text-slate-500 space-y-3">
-            <p>
-              {incidents.length === 0
-                ? 'No claims yet. Press PULL LIVE to fetch some.'
-                : 'No claims match your search or filters.'}
-            </p>
-            {incidents.length > 0 && filtering && (
-              <button
-                type="button"
-                onClick={() => setFilters(NO_FILTERS)}
-                className="px-3 py-2 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
-              >
-                Clear all filters
-              </button>
-            )}
-          </div>
-        )}
-        {filtered.map((inc) => {
-          const sev = severityOf(inc);
-          const tone = severityTone(sev);
-          return (
-            <div key={inc.id} className="premium-card p-5 flex flex-col lg:flex-row lg:items-center gap-4">
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center gap-3 text-xs mb-2">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                  <span className="font-mono text-slate-500">{inc.id}</span>
-                  <span className="px-2 py-0.5 rounded border border-slate-700 bg-slate-800/60 text-slate-300 uppercase tracking-widest">
-                    {DOMAIN_LABELS[(inc.category || 'other') as ClaimDomain]}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded border uppercase tracking-widest font-bold ${tone.text} ${tone.border} ${tone.bg}`}>
-                    {sev}
-                  </span>
-                  <LanguageBadge incident={inc} />
-                  <span className="text-slate-500">{inc.ingestion.timestamp}</span>
-                </div>
-                <p className="text-slate-100">“{inc.claimText}”</p>
-                <OriginalPost incident={inc} />
-                <div className="flex flex-wrap gap-4 mt-3 text-[11px] uppercase tracking-wider text-slate-400">
-                  <span>Confidence {inc.detector?.confidence ?? '—'}%</span>
-                  <span>Origin {inc.origin?.patientZero.username ?? 'Tracing…'}</span>
-                  <span>Spread {formatReach(inc.spread?.currentReach)}</span>
-                  <span>Evidence {inc.ragDrafter ? 'Indexed' : 'Pending'}</span>
-                  <span>Stage {STAGE_LABEL[inc.currentStage]}</span>
-                  <span>Status {reviewLabel(inc)}</span>
-                </div>
-              </div>
-              <button
+
+      {/* Stacked Claim Cards */}
+      {filtered.length === 0 ? (
+        <div className="premium-card p-10 text-center text-sm text-[var(--text-muted)] space-y-3">
+          <p>
+            {incidents.length === 0
+              ? 'No claims yet. Press Pull Live to fetch some.'
+              : 'No claims match your search or filters.'}
+          </p>
+          {incidents.length > 0 && filtering && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--page-fg)] hover:border-[#14E6B8]/55 cursor-pointer"
+            >
+              Clear all filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((claim) => {
+            const sev = severityOf(claim);
+            const isSelected = currentIncident?.id === claim.id;
+            const sevBadge =
+              sev === 'critical' || sev === 'high'
+                ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+                : sev === 'medium'
+                ? 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+                : 'bg-[#14E6B8]/15 text-[#14E6B8] border-[#14E6B8]/35';
+
+            const confRatio = ((claim.detector?.confidence ?? 0) / 100).toFixed(2);
+            const detected = relativeTimeLabel(claim.pipelineStartedAt || claim.ingestion?.timestamp);
+
+            return (
+              <div
+                key={claim.id}
                 onClick={() => {
-                  setCurrentIncidentId(inc.id);
+                  setCurrentIncidentId(claim.id);
                   setPage('investigation');
                 }}
-                className="px-4 py-2 rounded-md bg-slate-800 border border-slate-600 text-sm font-semibold"
+                className={`premium-card px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
+                  isSelected ? 'border-[#14E6B8]/55' : ''
+                }`}
               >
-                Investigate
-              </button>
-            </div>
-          );
-        })}
-      </div>
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border capitalize shrink-0 ${sevBadge}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      {sev === 'critical' ? 'Critical' : sev}
+                    </span>
+                    <span className="px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[10.5px] font-medium text-[var(--text-muted)]">
+                      {DOMAIN_LABELS[(claim.category || 'other') as ClaimDomain]}
+                    </span>
+                    <LanguageBadge incident={claim} />
+
+                    <h3 className="text-[15.5px] font-semibold text-[var(--page-fg)] leading-snug">
+                      “{claim.claimText}”
+                    </h3>
+                  </div>
+
+                  <OriginalPost incident={claim} />
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-[var(--text-muted)]">
+                    <span>
+                      Source:{' '}
+                      <strong className="font-medium text-[var(--page-fg)]">
+                        {claim.ingestion?.platform ?? 'Feed'}
+                      </strong>
+                    </span>
+                    <span>
+                      Detected: <strong className="font-medium text-[var(--page-fg)]">{detected}</strong>
+                    </span>
+                    <span>
+                      Confidence:{' '}
+                      <strong className="font-mono-code font-medium text-[var(--page-fg)]">{confRatio}</strong>
+                    </span>
+                    <span>
+                      Status: <strong className="font-medium text-[var(--page-fg)]">{reviewLabel(claim)}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCurrentIncidentId(claim.id);
+                    setPage('investigation');
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/55 text-xs font-semibold text-[var(--page-fg)] transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <span>View</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

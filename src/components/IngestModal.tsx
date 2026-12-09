@@ -107,18 +107,18 @@ export const IngestModal: React.FC<IngestModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 transition-colors">
-        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-5">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
           <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-cyan-100 dark:bg-cyan-950/80 border border-cyan-300 dark:border-cyan-800 text-cyan-700 dark:text-cyan-400">
-              <Sparkles className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-[#14E6B8]/12 border border-[#14E6B8]/35 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              <h3 className="text-base font-semibold text-[var(--page-fg)]">
                 Ingest a Claim
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+              <p className="text-xs text-[var(--text-muted)]">
                 Runs Detector, Origin Tracer, Spread Predictor and RAG Drafter, then stores the result.
               </p>
             </div>
@@ -126,38 +126,38 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="p-1.5 rounded-md hover:bg-[var(--bg-sunken)] text-[var(--text-muted)] hover:text-[var(--page-fg)] transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Presets Strip */}
         <div>
-          <label className="text-[11px] font-mono text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2">
-            Example claims:
+          <label className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wider block mb-2">
+            Example claims
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {PRESET_CLAIMS.map((preset, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => handleSelectPreset(preset)}
-                className="text-left p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-xs transition-all group"
+                className="text-left p-2.5 rounded-lg bg-[var(--bg-sunken)] hover:border-[var(--border-strong)] border border-[var(--border-subtle)] text-xs transition-colors cursor-pointer group"
               >
-                <div className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
+                <div className="font-medium text-[var(--page-fg)] group-hover:text-[var(--accent-primary)] transition-colors">
                   {preset.title}
                 </div>
-                <div className="text-[10px] text-slate-500 font-mono mt-0.5 uppercase">
-                  {preset.platform} • {preset.category.replace('_', ' ')}
+                <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5 uppercase">
+                  {preset.platform} · {preset.category.replace('_', ' ')}
                 </div>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="rounded-md border border-slate-700 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
-          <b className="text-cyan-300">Add the link to the post if you have it.</b> TruthLens reads the
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2.5 text-[11px] text-[var(--text-muted)]">
+          <b className="text-[var(--accent-primary)]">Add the link to the post if you have it.</b> TruthLens reads the
           platform, the account or outlet and the posting time from it, then searches news feeds, YouTube
           and the open web for other posts carrying the same claim and names the <i>earliest sighting it
           can find</i> (a search can miss posts, so this is not proof of the true origin). Without a link
@@ -167,7 +167,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
         {/* Custom Input Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="ingest-link" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+            <label htmlFor="ingest-link" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
               Link to the post (recommended):
             </label>
             <input
@@ -179,7 +179,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
               value={link}
               onChange={(e) => setLink(e.target.value)}
               aria-invalid={linkTyped && !detected}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+              className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-2.5 text-xs text-[var(--page-fg)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
             />
             {linkTyped && (
               <p className={`text-[11px] mt-1 ${detected ? 'text-emerald-400' : 'text-rose-400'}`} aria-live="polite">
@@ -192,7 +192,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="ingest-author" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+              <label htmlFor="ingest-author" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
                 Posted by (optional):
               </label>
               <input
@@ -201,11 +201,11 @@ export const IngestModal: React.FC<IngestModalProps> = ({
                 placeholder="account, channel or outlet"
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-2.5 text-xs text-[var(--page-fg)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
             <div>
-              <label htmlFor="ingest-posted" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+              <label htmlFor="ingest-posted" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
                 Posted at (optional):
               </label>
               <input
@@ -213,14 +213,14 @@ export const IngestModal: React.FC<IngestModalProps> = ({
                 type="datetime-local"
                 value={postedAt}
                 onChange={(e) => setPostedAt(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-2.5 text-xs text-[var(--page-fg)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="ingest-source" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+              <label htmlFor="ingest-source" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
                 {detected ? 'Source (from the link):' : 'Label as source:'}
               </label>
               <select
@@ -228,7 +228,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
                 value={detected ? 'link' : platform}
                 disabled={Boolean(detected)}
                 onChange={(e) => setPlatform(e.target.value as Platform)}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500 disabled:opacity-60"
+                className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-2.5 text-xs text-[var(--page-fg)] font-mono focus:outline-none focus:border-[var(--accent-primary)] disabled:opacity-60"
               >
                 {detected && <option value="link">{detected.label}</option>}
                 <optgroup label="Live sources">
@@ -245,13 +245,13 @@ export const IngestModal: React.FC<IngestModalProps> = ({
             </div>
 
             <div>
-              <label className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
-                Category hint:
+              <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                Category hint
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-2.5 text-xs text-[var(--page-fg)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 <option value="elections_civic">Elections & Civic Integrity</option>
                 <option value="emergency_disaster">Emergency & Disaster Safety</option>
@@ -263,7 +263,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="ingest-text" className="text-[11px] font-mono text-slate-600 dark:text-slate-400 block mb-1">
+            <label htmlFor="ingest-text" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
               {detected
                 ? "Post / article text (optional - the page's title and description are used if empty):"
                 : 'Raw Post / Article / Transcript Text:'}
@@ -275,7 +275,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
               placeholder="Paste a news headline, YouTube description, RSS item, or viral post..."
               value={claimText}
               onChange={(e) => setClaimText(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg p-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 font-sans leading-relaxed"
+              className="w-full bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-md p-3 text-xs text-[var(--page-fg)] focus:outline-none focus:border-[var(--accent-primary)] font-sans leading-relaxed"
             />
           </div>
 
@@ -286,8 +286,8 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           )}
 
           <div className="pt-2 flex items-center justify-between">
-            <div className="flex items-center space-x-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-              <Zap className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+            <div className="flex items-center space-x-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+              <Zap className="w-3.5 h-3.5 text-amber-500" />
               <span>Typical run: 10-40s with the web search (longer if the LLM is rate-limited)</span>
             </div>
 
@@ -295,7 +295,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-colors"
+                className="px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sunken)] hover:border-[var(--border-strong)] text-[var(--page-fg)] font-medium text-xs transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -303,11 +303,11 @@ export const IngestModal: React.FC<IngestModalProps> = ({
               <button
                 type="submit"
                 disabled={!ready}
-                className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center space-x-2 transition-all shadow-lg shadow-cyan-950 disabled:opacity-50"
+                className="px-4 py-2 rounded-md bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] font-semibold text-xs flex items-center space-x-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isProcessing ? (
                   <>
-                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span className="w-4 h-4 border-2 border-[var(--accent-fg)] border-t-transparent rounded-full animate-spin" />
                     <span>Running pipeline...</span>
                   </>
                 ) : (
