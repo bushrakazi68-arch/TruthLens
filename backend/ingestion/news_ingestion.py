@@ -2,6 +2,8 @@ import os
 from newsapi import NewsApiClient
 from dotenv import load_dotenv
 
+from ingestion.freshness import MAX_POST_AGE_DAYS, NEWSAPI_MAX_LOOKBACK_DAYS, cutoff_iso
+
 load_dotenv()
 
 
@@ -36,6 +38,14 @@ def fetch_news_articles(max_articles: int = 20) -> list[dict]:
 
     all_articles = []
 
+    # Only articles inside the freshness window. NewsAPI's free plan also delays
+    # articles by about 24 hours, so "live" here means roughly the last day or two.
+    extra = {}
+    published_after = cutoff_iso(min(MAX_POST_AGE_DAYS, NEWSAPI_MAX_LOOKBACK_DAYS))
+    if published_after:
+        # NewsAPI rejects the trailing "Z" that YouTube requires.
+        extra["from_param"] = published_after.rstrip("Z")
+
     for keyword in MISINFORMATION_KEYWORDS[:5]:
       for lang_code in NEWS_LANGUAGES:
         try:
@@ -43,7 +53,8 @@ def fetch_news_articles(max_articles: int = 20) -> list[dict]:
                 q=keyword,
                 language=lang_code,
                 sort_by="publishedAt",
-                page_size=5
+                page_size=5,
+                **extra,
             )
 
             articles = response.get("articles", [])

@@ -9,6 +9,7 @@ from language import detect_language
 from ingestion.news_ingestion import fetch_news_articles
 from ingestion.youtube_ingestion import fetch_youtube_videos
 from ingestion.rss_ingestion import fetch_rss_articles
+from ingestion.freshness import MAX_POST_AGE_DAYS, is_fresh
 
 # Staged social connectors — scaffolds that return [] until their
 # API key is set in backend/.env (see each module + .env.example).
@@ -348,6 +349,22 @@ def _gather_posts(
             print(f"[x] TikTok failed: {e}")
 
     print(f"\nTotal before dedup: {len(all_posts)} posts")
+
+    # Keep the pull "live": drop anything older than the freshness window. Some
+    # RSS feeds keep very old entries (one WHO feed reaches back years; a dormant
+    # fact-check feed was entirely a year old). Undated posts are kept.
+    fresh_posts, stale_by_source = [], {}
+    for post in all_posts:
+        if is_fresh(post.get("published_at")):
+            fresh_posts.append(post)
+        else:
+            src = post.get("source", "?")
+            stale_by_source[src] = stale_by_source.get(src, 0) + 1
+    if stale_by_source:
+        detail = ", ".join(f"{s}={n}" for s, n in sorted(stale_by_source.items(), key=lambda kv: -kv[1]))
+        print(f"[fresh] dropped {sum(stale_by_source.values())} posts older than "
+              f"{MAX_POST_AGE_DAYS:g} days ({detail})")
+    all_posts = fresh_posts
 
     # Deduplicate + score
     unique_posts = []

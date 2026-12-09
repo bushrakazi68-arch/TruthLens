@@ -2,6 +2,8 @@ import os
 from googleapiclient.discovery import build
 from dotenv import load_dotenv
 
+from ingestion.freshness import MAX_POST_AGE_DAYS, cutoff_iso
+
 load_dotenv()
 
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY")
@@ -29,6 +31,14 @@ def fetch_youtube_videos(max_videos: int = 20) -> list[dict]:
 
     all_videos = []
 
+    # YouTube's default order is "relevance", which surfaces the most-viewed
+    # matches of all time (a typical result was over a year old, some ten years).
+    # Newest-first within the freshness window is what "live" needs.
+    search_filters = {"order": "date"}
+    published_after = cutoff_iso(MAX_POST_AGE_DAYS)
+    if published_after:
+        search_filters["publishedAfter"] = published_after
+
     for keyword in MISINFORMATION_KEYWORDS[:4]:
         try:
             response = youtube.search().list(
@@ -37,7 +47,8 @@ def fetch_youtube_videos(max_videos: int = 20) -> list[dict]:
                 type="video",
                 maxResults=5,
                 relevanceLanguage="en",
-                safeSearch="none"
+                safeSearch="none",
+                **search_filters,
             ).execute()
 
             items = response.get("items", [])

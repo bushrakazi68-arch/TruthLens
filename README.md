@@ -183,6 +183,10 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
   split into Groq, rate-limit waiting and everything else (Neo4j, vector search, CPU), the average per
   pipeline step, a count of drop reasons, and the latest rejected posts with the reason for each. The same
   numbers are in `/api/ingest/status` (`timing`, `drop_reasons`) and, one line per post, in the server log.
+- **Live means recent.** YouTube used to return its most relevant matches of all time (median 579 days old,
+  some ten years); it is now sorted newest-first within `MAX_POST_AGE_DAYS`. Some RSS feeds keep very old
+  entries too, so all sources are age-checked and the log says what was dropped (`[fresh] dropped ...`).
+  NewsAPI's free plan delays articles by about a day, so its items are one to three days old at best.
 - **Rate limits are not verdicts.** If Groq returns nothing (rate limit or outage) the post is neither
   counted as dropped nor remembered, so a later pull can retry it; after 3 such posts in a row the pull
   stops with "AI service rate-limited" instead of using up the candidate pool.
@@ -219,6 +223,7 @@ were set empirically, not assumed.
 | `RAG_MAX_DISTANCE` | `1.2` | Maximum distance at which retrieved evidence is accepted as relevant |
 | `CLAIM_DEDUP_MAX_DISTANCE` | `0.70` | Maximum distance at which two claims are treated as the same assertion |
 | `REVIEW_SEVERITY_THRESHOLD` | `9` | Minimum severity for escalation to human review |
+| `MAX_POST_AGE_DAYS` | `7` | How old a post may be and still count as live. YouTube is asked for newest-first inside this window, NewsAPI gets a matching `from` date, and every source is age-checked before analysis (undated posts are kept). `0` turns it off |
 | `PULL_CLAIMS_PER_LANGUAGE` | `5` | **Pull Live target:** claims to collect in each of Telugu, Hindi, English and Marathi (20 in total). `0` switches back to a fixed batch of `PULL_MAX_TOTAL` posts |
 | `PULL_MAX_TRIES_PER_LANGUAGE` | `10` | Most posts analysed for one language (so at most 40 per pull, about 7 minutes). A language whose posts are mostly ordinary news ends with fewer than 5 claims instead of running on |
 | `PULL_MAX_TOTAL` | `10` | Fixed-batch pulls only (`PULL_CLAIMS_PER_LANGUAGE=0`, or an explicit `max_total`): posts analysed per pull |
