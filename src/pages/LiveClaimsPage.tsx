@@ -1,10 +1,26 @@
 import React, { useMemo, useState } from 'react';
+import { Search, X } from 'lucide-react';
 import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageBadge, OriginalPost } from '../components/LanguageBadge';
 import { LANGUAGES } from '../i18n/translations';
 import { formatReach, reviewLabel, severityOf, severityTone, STAGE_LABEL } from '../lib/ui';
+import {
+  ClaimFilters,
+  NO_FILTERS,
+  REVIEW_STATUSES,
+  SEVERITIES,
+  SORT_OPTIONS,
+  SortKey,
+  applyFilters,
+  claimDomain,
+  claimLanguage,
+  claimReview,
+  facetCounts,
+  hasActiveFilters,
+  sortClaims,
+} from '../lib/claimFilters';
 
 export const LiveClaimsPage = ({
   incidents,
@@ -17,98 +33,154 @@ export const LiveClaimsPage = ({
   setPage: (p: MainAppPage) => void;
 }) => {
   const { t, td } = useLanguage();
-  const [filter, setFilter] = useState('ALL');
-  const [domain, setDomain] = useState<ClaimDomain | 'all'>('all');
-  const [postLanguage, setPostLanguage] = useState<'all' | 'en' | 'hi' | 'mr' | 'te'>('all');
-  const chips = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NEW', 'UNDER REVIEW', 'RESOLVED'];
+  const [filters, setFilters] = useState<ClaimFilters>(NO_FILTERS);
+  const [sort, setSort] = useState<SortKey>('recent');
+  const setFilter = <K extends keyof ClaimFilters>(key: K, value: ClaimFilters[K]) =>
+    setFilters((f) => ({ ...f, [key]: value }));
 
-  const filtered = useMemo(() => {
-    return incidents.filter((inc) => {
-      if (domain !== 'all' && (inc.category || 'other') !== domain) return false;
-      if (postLanguage !== 'all' && (inc.ingestion.language ?? 'en') !== postLanguage) return false;
-      const sev = severityOf(inc);
-      const review = reviewLabel(inc);
-      if (filter === 'ALL') return true;
-      if (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(filter)) return sev === filter.toLowerCase();
-      if (filter === 'NEW') return review === 'New';
-      if (filter === 'UNDER REVIEW') return review === 'Under Review';
-      if (filter === 'RESOLVED') return review === 'Resolved';
-      return true;
-    });
-  }, [incidents, filter, domain, postLanguage]);
+  const filtered = useMemo(
+    () => sortClaims(applyFilters(incidents, filters), sort),
+    [incidents, filters, sort],
+  );
 
-  // How many claims sit in each domain, so the filter row shows real counts.
-  const domainCounts = useMemo(() => {
-    const m = new Map<ClaimDomain, number>();
-    for (const inc of incidents) {
-      const k = (inc.category || 'other') as ClaimDomain;
-      m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return m;
-  }, [incidents]);
+  // Each row's counts reflect every OTHER active filter and the search, so a number
+  // always matches what you would see after clicking it.
+  const languageCounts = useMemo(() => facetCounts(incidents, filters, 'language', claimLanguage), [incidents, filters]);
+  const domainCounts = useMemo(() => facetCounts(incidents, filters, 'domain', claimDomain), [incidents, filters]);
+  const severityCounts = useMemo(() => facetCounts(incidents, filters, 'severity', severityOf), [incidents, filters]);
+  const reviewCounts = useMemo(() => facetCounts(incidents, filters, 'review', claimReview), [incidents, filters]);
+  const total = (m: Map<string, number>) => [...m.values()].reduce((a, n) => a + n, 0);
 
-  // Claims per language the post was written in (older claims carry no tag and are English).
-  const languageCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const inc of incidents) {
-      const k = inc.ingestion.language ?? 'en';
-      m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return m;
-  }, [incidents]);
+  // Domains that exist in the data at all, so choosing one never makes its chip vanish.
+  const presentDomains = useMemo(() => new Set(incidents.map(claimDomain)), [incidents]);
+  const filtering = hasActiveFilters(filters);
+
+  const chip = (active: boolean, count: number, label: React.ReactNode, onClick: () => void, key?: string) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`filter-chip ${active ? 'active' : ''} ${count === 0 && !active ? 'opacity-50' : ''}`}
+    >
+      {label} ({count})
+    </button>
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader kicker={t('claims.kicker')} title={t('claims.title')} live subtitle={t('claims.subtitle')} />
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Language</span>
-          <button
-            onClick={() => setPostLanguage('all')}
-            className={`filter-chip ${postLanguage === 'all' ? 'active' : ''}`}
-          >
-            All ({incidents.length})
-          </button>
-          {LANGUAGES.map((l) => (
-            <button
-              key={l.code}
-              onClick={() => setPostLanguage(l.code)}
-              className={`filter-chip ${postLanguage === l.code ? 'active' : ''}`}
+          <div className="relative flex-1 min-w-[220px] max-w-xl">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+            <input
+              type="text"
+              value={filters.query}
+              onChange={(e) => setFilter('query', e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setFilter('query', '')}
+              placeholder="Search claims, original posts, sources, keywords…"
+              aria-label="Search claims"
+              className="w-full bg-slate-950 border border-slate-700 rounded-md pl-9 pr-9 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+            />
+            {filters.query && (
+              <button
+                type="button"
+                onClick={() => setFilter('query', '')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-200"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <label className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-slate-500">
+            Sort
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              aria-label="Sort claims"
+              className="bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs normal-case tracking-normal text-slate-200 focus:outline-none focus:border-cyan-500"
             >
-              {l.native} ({languageCounts.get(l.code) ?? 0})
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.key} value={o.key}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+          {filtering && (
+            <button
+              type="button"
+              onClick={() => setFilters(NO_FILTERS)}
+              className="px-3 py-2 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
+            >
+              Clear all filters
             </button>
-          ))}
+          )}
         </div>
+
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Language</span>
+          {chip(filters.language === 'all', total(languageCounts), 'All', () => setFilter('language', 'all'))}
+          {LANGUAGES.map((l) =>
+            chip(filters.language === l.code, languageCounts.get(l.code) ?? 0, l.native, () => setFilter('language', l.code), l.code),
+          )}
+        </div>
+
         <div className="flex flex-wrap gap-2 items-center">
           <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Domain</span>
-          <button
-            onClick={() => setDomain('all')}
-            className={`filter-chip ${domain === 'all' ? 'active' : ''}`}
-          >
-            All ({incidents.length})
-          </button>
-          {DOMAIN_ORDER.filter((d) => domainCounts.has(d)).map((d) => (
-            <button
-              key={d}
-              onClick={() => setDomain(d)}
-              className={`filter-chip ${domain === d ? 'active' : ''}`}
-            >
-              {td(d)} ({domainCounts.get(d)})
-            </button>
-          ))}
+          {chip(filters.domain === 'all', total(domainCounts), 'All', () => setFilter('domain', 'all'))}
+          {DOMAIN_ORDER.filter((d) => presentDomains.has(d) || filters.domain === d).map((d) =>
+            chip(filters.domain === d, domainCounts.get(d) ?? 0, td(d), () => setFilter('domain', d), d),
+          )}
         </div>
+
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Severity</span>
+          {chip(filters.severity === 'all', total(severityCounts), 'All', () => setFilter('severity', 'all'))}
+          {SEVERITIES.map((sv) =>
+            chip(
+              filters.severity === sv,
+              severityCounts.get(sv) ?? 0,
+              <span className="inline-flex items-center gap-1.5">
+                <span className={`w-1.5 h-1.5 rounded-full ${severityTone(sv).bar}`} />
+                <span className="uppercase">{sv}</span>
+              </span>,
+              () => setFilter('severity', sv),
+              sv,
+            ),
+          )}
+        </div>
+
         <div className="flex flex-wrap gap-2 items-center">
           <span className="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Status</span>
-          {chips.map((c) => (
-            <button key={c} onClick={() => setFilter(c)} className={`filter-chip ${filter === c ? 'active' : ''}`}>
-              {c}
-            </button>
-          ))}
+          {chip(filters.review === 'all', total(reviewCounts), 'All', () => setFilter('review', 'all'))}
+          {REVIEW_STATUSES.map((r) =>
+            chip(filters.review === r, reviewCounts.get(r) ?? 0, <span className="uppercase">{r}</span>, () => setFilter('review', r), r),
+          )}
         </div>
+
+        <p className="text-xs text-slate-500" aria-live="polite">
+          Showing <b className="text-slate-300">{filtered.length}</b> of {incidents.length} claims
+        </p>
       </div>
       <div className="grid gap-4">
         {filtered.length === 0 && (
-          <div className="premium-card p-10 text-center text-slate-500">No claims match this filter.</div>
+          <div className="premium-card p-10 text-center text-slate-500 space-y-3">
+            <p>
+              {incidents.length === 0
+                ? 'No claims yet. Press PULL LIVE to fetch some.'
+                : 'No claims match your search or filters.'}
+            </p>
+            {incidents.length > 0 && filtering && (
+              <button
+                type="button"
+                onClick={() => setFilters(NO_FILTERS)}
+                className="px-3 py-2 rounded-md border border-slate-700 text-xs text-slate-300 hover:border-cyan-500"
+              >
+                Clear all filters
+              </button>
+            )}
+          </div>
         )}
         {filtered.map((inc) => {
           const sev = severityOf(inc);

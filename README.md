@@ -167,6 +167,11 @@ Oneindia Telugu) and Telugu fact-checkers (Newsmeter, Factly, Vishvas News).
 
 - **Tagging.** Each post is tagged `en` / `hi` / `mr` / `te` by Unicode script (`backend/language.py`).
   Script cannot separate Hindi from Marathi, so the Marathi feeds carry a hint.
+- **Live Claims search and filters.** Search matches the English claim, the original post (Hindi, Marathi,
+  Telugu or English), source, claim id, domain and flagged keywords; every word typed must match. Four filters
+  combine freely (Language, Domain, Severity, Status) and each shows how many claims it would give with the
+  others applied. Sort by recently updated, oldest, severity or confidence. The rules are in
+  `src/lib/claimFilters.ts`; run `npm run test:filters` for their tests.
 - **Five claims per language.** *Pull live* aims for 5 stored claims in each of Telugu, Hindi,
   English and Marathi (20 in total). Posts are analysed best-first within each language, taking the
   languages in turn so all four fill together. The detector drops ordinary news and debunks, so a
