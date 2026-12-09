@@ -406,9 +406,12 @@ def run_graph(detection, resolved=None):
 
 
 class TestWorkflowRouting(unittest.TestCase):
-    def test_TC50_dropped_claim_stops_after_detection(self):
+    def test_TC50_dropped_claim_stops_after_detection_and_writes_nothing(self):
         result, actions, p = run_graph(_detection("dropped", sev=1, conf=0.2, misinfo=False))
-        self.assertEqual(actions, ["claim_dropped"])
+        # Nothing is written for a dropped post (no audit event, no claim node);
+        # its reason is reported by the pull diagnostics instead.
+        self.assertEqual(actions, [])
+        self.assertEqual(result["detection_status"], "dropped")
         p["trace_origin"].assert_not_called()
         p["draft_narrative"].assert_not_called()
         self.assertNotIn("origin_status", result)

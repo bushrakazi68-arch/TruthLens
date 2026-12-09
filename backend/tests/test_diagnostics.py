@@ -65,7 +65,7 @@ class TestGraphTiming(unittest.TestCase):
         out = _timed("review", lambda state: None)({})
         self.assertEqual(list(out["timings"]), ["review"])
 
-    def test_TC215_the_real_graph_reports_a_dropped_post_with_its_reason(self):
+    def test_TC215_the_real_graph_reports_a_dropped_post_with_its_reason_and_writes_nothing(self):
         from workflow import graph
         det = claim_detector.DetectionResult(
             claim="x", confidence=0.9, is_misinformation=False, severity=1,
@@ -77,7 +77,53 @@ class TestGraphTiming(unittest.TestCase):
         self.assertEqual(out["detection_status"], "dropped")
         self.assertEqual(out["detection_drop_code"], "not_misinformation")
         self.assertIn("detect", out["timings"])
-        self.assertIn("NOT misinformation", audit.call_args.args[2])   # audit says the real reason
+        self.assertIn("NOT misinformation", out["detection_drop_reason"])
+        # A dropped post costs no database round trips: nothing is stored for it.
+        audit.assert_not_called()
+
+    def test_TC224_a_dropped_post_touches_neither_the_claim_nor_the_audit_store(self):
+        from workflow import graph
+        det = claim_detector.DetectionResult(
+            claim="x", confidence=0.9, is_misinformation=False, severity=1, status="dropped",
+            drop_code="not_misinformation", drop_reason="r")
+        with mock.patch.object(graph, "detect_claim", return_value=det),              mock.patch.object(graph, "create_audit_event") as audit,              mock.patch.object(graph, "create_claim_node") as node,              mock.patch.object(graph, "upsert_claim") as upsert,              mock.patch.object(graph, "resolve_claim") as resolve:
+            graph.misinformation_graph.invoke({"text": "t"})
+        for m in (audit, node, upsert, resolve):
+            m.assert_not_called()
+
+    def test_TC225_a_kept_post_is_still_audited(self):
+        from workflow import graph
+        det = claim_detector.DetectionResult(
+            claim="Bleach cures covid", confidence=0.95, is_misinformation=True, severity=9,
+            status="pending", rationale="because")
+        with mock.patch.object(graph, "detect_claim", return_value=det),              mock.patch.object(graph, "resolve_claim", return_value=("Bleach cures covid", True, 0.0)),              mock.patch.object(graph, "create_claim_node"), mock.patch.object(graph, "upsert_claim"),              mock.patch.object(graph, "create_audit_event") as audit,              mock.patch.object(graph, "trace_node", create=True):
+            out = graph.detect_node({"text": "t"})
+        self.assertEqual(out["detection_status"], "pending")
+        audit.assert_called_once()
+        self.assertEqual(audit.call_args.args[1], "claim_detected")
+
+
+class TestReasoningEffort(unittest.TestCase):
+    def _sent(self, model=None, effort="low"):
+        fake = mock.Mock()
+        fake.choices = [mock.Mock(message=mock.Mock(content="ok"))]
+        create = mock.Mock(return_value=fake)
+        with mock.patch.object(llm.client.chat.completions, "create", create),              mock.patch.object(llm, "REASONING_EFFORT", effort):
+            llm.complete("p", model=model)
+        return create.call_args.kwargs
+
+    def test_TC226_gpt_oss_gets_low_reasoning_effort_by_default(self):
+        self.assertEqual(self._sent("openai/gpt-oss-20b").get("reasoning_effort"), "low")
+
+    def test_TC227_the_effort_can_be_raised_from_the_environment_setting(self):
+        self.assertEqual(self._sent("openai/gpt-oss-20b", "high")["reasoning_effort"], "high")
+
+    def test_TC228_models_without_reasoning_get_no_setting(self):
+        self.assertNotIn("reasoning_effort", self._sent("llama-3.1-8b-instant"))
+
+    def test_TC229_an_unknown_value_sends_no_setting_instead_of_an_invalid_one(self):
+        for value in ("off", "", "turbo"):
+            self.assertNotIn("reasoning_effort", self._sent("openai/gpt-oss-20b", value), value)
 
 
 class TestGroqStats(unittest.TestCase):

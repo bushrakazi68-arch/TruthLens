@@ -22,6 +22,19 @@ client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 MAX_ATTEMPTS = int(os.getenv("GROQ_MAX_ATTEMPTS", "4"))
 
+# gpt-oss models "think" before answering, and that thinking counts as output
+# tokens: on a live run output tokens exceeded input tokens, although every agent
+# here asks for a short fixed-format answer. "low" keeps that thinking brief, which
+# saves quota and time. Set GROQ_REASONING_EFFORT=medium|high to restore it, or
+# anything else (for example "off") to send no setting. Ignored for other models.
+REASONING_EFFORT = os.getenv("GROQ_REASONING_EFFORT", "low").strip().lower()
+
+
+def _reasoning_kwargs(model: str) -> dict:
+    if REASONING_EFFORT in ("low", "medium", "high") and "gpt-oss" in model:
+        return {"reasoning_effort": REASONING_EFFORT}
+    return {}
+
 # Running totals, for measuring where a pull spends its time. `call_s` is time
 # spent inside Groq requests, `wait_s` is time slept between rate-limit retries.
 # A pull reads these before and after each post (it analyses one post at a time).
@@ -65,6 +78,7 @@ def complete(prompt: str, *, temperature: float = 0, model: str | None = None) -
                 model=model or MODEL,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=temperature,
+                **_reasoning_kwargs(model or MODEL),
             )
             _add(calls=1, call_s=time.perf_counter() - started)
             return response.choices[0].message.content or ""

@@ -148,12 +148,11 @@ def detect_node(state: MisinformationState):
             "category": result.category,
         }
 
-    create_audit_event(
-        result.claim,
-        "claim_dropped",
-        f"Claim was dropped: {result.drop_reason or 'rejected by the detector'}"
-    )
-
+    # A dropped post is deliberately not written to Neo4j. The audit write used to
+    # cost several database round trips (index check, previous-hash lookup, insert)
+    # for a claim that is never stored, and left an orphan audit chain behind. The
+    # reason is still kept: it is returned here, counted and listed by the pull
+    # report (GET /api/ingest/report) and printed in the server log.
     return {
         "claim": result.claim,
         "detection_confidence": result.confidence,
