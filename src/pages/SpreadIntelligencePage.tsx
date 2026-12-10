@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, Globe, Share2 } from 'lucide-react';
 import { IncidentClaim, MainAppPage } from '../types';
-import { formatReach, severityOf } from '../lib/ui';
+import { claimRelativeAge, formatReach, severityOf } from '../lib/ui';
 import { NetworkGraphVisualizer } from '../components/NetworkGraphVisualizer';
+import { useLanguage } from '../context/LanguageContext';
 
 interface SpreadIntelligencePageProps {
   currentIncident?: IncidentClaim;
@@ -25,6 +26,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
   setCurrentIncidentId,
   setPage,
 }) => {
+  const { tr } = useLanguage();
   const [mapMode, setMapMode] = useState<'hotspot' | 'graph'>('hotspot');
   const [hoverStep, setHoverStep] = useState<number | null>(null);
 
@@ -97,15 +99,15 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
       <div className="space-y-4">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
-            Spread Intelligence
+            {tr('Spread Intelligence')}
           </h1>
           <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-            Predict and analyze the propagation risk of claims
+            {tr('Predict and analyze the propagation risk of claims')}
           </p>
         </div>
         <div className="premium-card p-10 text-center space-y-3">
           <p className="text-sm text-[var(--text-muted)]">
-            Select a claim to compute propagation risk, reach curve, and key amplification factors.
+            {tr('Select a claim to compute propagation risk, reach curve, and key amplification factors.')}
           </p>
           {setPage && (
             <button
@@ -113,7 +115,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
               onClick={() => setPage('live_claims')}
               className="px-4 py-2 rounded-lg bg-[#14E6B8] text-[#04211A] text-xs font-semibold cursor-pointer"
             >
-              Browse Live Claims
+              {tr('Browse Live Claims')}
             </button>
           )}
         </div>
@@ -194,10 +196,10 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
-            Spread Intelligence
+            {tr('Spread Intelligence')}
           </h1>
           <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-            Predict and analyze the propagation risk of claims
+            {tr('Predict and analyze the propagation risk of claims')}
           </p>
         </div>
 
@@ -211,7 +213,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
             >
               {incidents.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.id}: {c.claimText.slice(0, 52)}...
+                  {claimRelativeAge(c)} · {tr(c.claimText).slice(0, 52)}...
                 </option>
               ))}
             </select>
@@ -220,15 +222,15 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
         )}
       </div>
 
-      {/* Top Row: Propagation Risk Gauge + Global Spread Map */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Top Row: Propagation Risk Gauge + Global Spread Map / Cascade Graph */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Top-Left: Circular Propagation Risk Gauge + Reach stats */}
-        <div className="lg:col-span-5 premium-card p-6 grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
+        <div className="lg:col-span-4 premium-card p-5 flex flex-col justify-between gap-4">
           <div className="flex flex-col items-center">
             <div className="text-[14px] font-semibold text-[var(--page-fg)] mb-2">
-              Propagation Risk
+              {tr('Propagation Risk')}
             </div>
-            <div className="relative w-40 h-40 flex items-center justify-center">
+            <div className="relative w-36 h-36 flex items-center justify-center">
               <svg viewBox="0 0 150 150" className="w-full h-full">
                 <defs>
                   <linearGradient id="riskArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
@@ -263,44 +265,45 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pt-1">
-                <div className="text-[32px] font-bold text-[var(--page-fg)] leading-none tabular-nums">
+                <div className="text-[30px] font-bold text-[var(--page-fg)] leading-none tabular-nums">
                   {riskPct}%
                 </div>
                 <div
-                  className="text-[12px] font-semibold mt-1.5"
+                  className="text-[12px] font-semibold mt-1"
                   style={{ color: riskColor }}
                 >
-                  {riskLabel}
+                  {tr(riskLabel)}
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="space-y-5">
-            <div>
-              <div className="text-[12.5px] font-medium text-[var(--text-muted)]">
-                Predicted Reach
+          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2.5">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                {tr('Predicted Reach')}
               </div>
-              <div className="text-[28px] font-bold tracking-tight text-[var(--page-fg)] leading-tight tabular-nums mt-0.5">
+              <div className="text-[22px] font-bold tracking-tight text-[var(--page-fg)] leading-tight tabular-nums mt-0.5">
                 ~ {formatReach(spread?.projected6hReachUncontained)}
               </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">(Next 6 hrs)</div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">({tr('Next 6 hrs')})</div>
             </div>
 
-            <div className="pt-3 border-t border-[var(--border-subtle)]">
-              <div className="text-[12.5px] font-medium text-[var(--text-muted)]">
-                Current Spread
+            <div className="bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2.5">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                {tr('Current Spread')}
               </div>
-              <div className="text-[24px] font-bold tracking-tight text-[#14E6B8] leading-tight tabular-nums mt-0.5">
+              <div className="text-[22px] font-bold tracking-tight text-[#14E6B8] leading-tight tabular-nums mt-0.5">
                 ~ {formatReach(spread?.currentReach)}
               </div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">{tr('Observed est.')}</div>
             </div>
           </div>
         </div>
 
         {/* Top-Right: Dotted Global Hotspot Map / Network Cascade Toggle */}
-        <div className="lg:col-span-7 premium-card p-4 relative overflow-hidden min-h-[250px] flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-2 relative z-10">
+        <div className="lg:col-span-8 premium-card p-4 relative overflow-hidden min-h-[300px] flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 relative z-10">
             <div className="text-[12.5px] font-medium text-[var(--text-muted)]">
               {mapMode === 'hotspot'
                 ? `Regional Propagation Vectors · Cluster: ${
@@ -338,7 +341,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
 
           {mapMode === 'hotspot' ? (
             <div className="flex-1 flex items-center justify-center relative">
-              <svg viewBox="0 0 530 220" className="w-full h-[210px]">
+              <svg viewBox="0 0 530 220" className="w-full h-[235px]">
                 {/* World dot matrix */}
                 {mapDots.map((d, idx) => (
                   <circle
@@ -398,8 +401,8 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
               </svg>
             </div>
           ) : (
-            <div className="flex-1 min-h-[240px]">
-              <NetworkGraphVisualizer incident={currentIncident} />
+            <div className="flex-1 flex flex-col justify-center">
+              <NetworkGraphVisualizer incident={currentIncident} compact />
             </div>
           )}
         </div>
@@ -411,16 +414,16 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
         <div className="lg:col-span-8 premium-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-[15.5px] font-semibold text-[var(--page-fg)]">
-              Projected Spread (Next 6 Hours)
+              {tr('Projected Spread (Next 6 Hours)')}
             </h2>
             <div className="flex items-center gap-4 text-[11.5px] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-0.5 bg-[#38BDF8] inline-block" />
-                Uncontained
+                {tr('Uncontained')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-0.5 bg-[#14E6B8] inline-block border-b border-dashed" />
-                Contained (-{spread?.reductionPercentage ?? 0}%)
+                {tr('Contained')} (-{spread?.reductionPercentage ?? 0}%)
               </span>
             </div>
           </div>
@@ -527,7 +530,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
         <div className="lg:col-span-4 premium-card p-5 flex flex-col justify-between">
           <div>
             <h2 className="text-[15.5px] font-semibold text-[var(--page-fg)] mb-4">
-              Key Factors
+              {tr('Key Factors')}
             </h2>
 
             <div className="space-y-3.5">
@@ -537,11 +540,11 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
                   className="flex items-center justify-between gap-3 py-1.5 border-b border-[var(--border-subtle)] last:border-b-0"
                 >
                   <span className="text-[13px] text-[var(--text-muted)] line-clamp-2">
-                    {row.label}
+                    {tr(row.label)}
                   </span>
                   <span className={`text-[12.5px] font-semibold shrink-0 flex items-center gap-1.5 ${row.color}`}>
                     <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                    {row.level}
+                    {tr(row.level)}
                   </span>
                 </div>
               ))}
@@ -549,7 +552,7 @@ export const SpreadIntelligencePage: React.FC<SpreadIntelligencePageProps> = ({
           </div>
 
           <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-[11.5px] text-[var(--text-muted)]">
-            Containment drops 6h spread by{' '}
+            {tr('Containment drops 6h spread by')}{' '}
             <strong className="text-[#14E6B8] font-mono-code">
               {spread?.reductionPercentage ?? 0}%
             </strong>

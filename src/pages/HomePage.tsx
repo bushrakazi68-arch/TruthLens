@@ -16,6 +16,7 @@ import { MainAppPage } from '../types';
 import { FeedNavbar } from '../components/FeedNavbar';
 import { Globe3D } from '../components/Globe3D';
 import { GlassLayers3D, GlassNetwork3D, GlassShield3D } from '../components/GlassIcons3D';
+import { useLanguage } from '../context/LanguageContext';
 
 interface HomePageProps {
   setPage: (page: MainAppPage) => void;
@@ -31,6 +32,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   claimsCount,
   evidenceCount,
 }) => {
+  const { tr } = useLanguage();
   const scrollTo = (id: string) => {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -187,14 +189,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             {/* Left Typography + CTAs */}
             <div className="lg:col-span-6 space-y-5">
               <h1 className="text-[42px] sm:text-[54px] xl:text-[62px] font-bold leading-[1.05] tracking-[-0.025em] text-white">
-                See the story behind
+                {tr('See the story behind')}
                 <br />
-                the <span className="text-[#14E6B8]">signal.</span>
+                {tr('the')} <span className="text-[#14E6B8]">{tr('signal.')}</span>
               </h1>
 
               <p className="text-[16px] sm:text-[17.5px] leading-[1.6] text-[#B8C9D5] max-w-[505px] font-normal">
-                Trace online claims, evaluate evidence and understand how misinformation spreads —
-                with a multi-agent AI system built for real-world impact.
+                {tr('Trace online claims, evaluate evidence and understand how misinformation spreads — with a multi-agent AI system built for real-world impact.')}
               </p>
 
               <div className="pt-2 flex flex-wrap items-center gap-3.5">
@@ -203,7 +204,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   onClick={() => setPage('dashboard')}
                   className="px-6 py-3 rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] font-semibold text-[14.5px] inline-flex items-center gap-2.5 shadow-[0_10px_28px_-6px_rgba(20,230,184,0.45)] transition-all cursor-pointer"
                 >
-                  <span>Explore the platform</span>
+                  <span>{tr('Explore the platform')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -215,7 +216,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <span className="w-5 h-5 rounded-full bg-white/15 flex items-center justify-center">
                     <Play className="w-2.5 h-2.5 text-[#14E6B8] fill-[#14E6B8] ml-0.5" />
                   </span>
-                  <span>View methodology</span>
+                  <span>{tr('View methodology')}</span>
                 </button>
               </div>
             </div>
@@ -247,10 +248,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-[14.5px] font-semibold text-white group-hover:text-[#14E6B8] transition-colors">
-                    {mod.title}
+                    {tr(mod.title)}
                   </div>
                   <div className="text-[12.5px] leading-snug text-[#8EA6B7] mt-0.5">
-                    {mod.subtitle}
+                    {tr(mod.subtitle)}
                   </div>
                 </div>
               </button>
@@ -269,10 +270,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {card.graphic}
                 <div className="min-w-0">
                   <h2 className="text-[17px] font-semibold text-white group-hover:text-[#14E6B8] transition-colors">
-                    {card.title}
+                    {tr(card.title)}
                   </h2>
                   <p className="text-[13px] leading-[1.5] text-[#98B0C0] mt-1.5">
-                    {card.description}
+                    {tr(card.description)}
                   </p>
                 </div>
               </button>
@@ -284,17 +285,13 @@ export const HomePage: React.FC<HomePageProps> = ({
         <section id="methodology" className="pt-20 pb-16 border-t border-white/[0.08] space-y-10">
           <div className="max-w-3xl space-y-3">
             <div className="text-[11px] font-mono-code uppercase tracking-[0.18em] text-[#14E6B8] font-semibold">
-              Verification Methodology
+              {tr('Verification Methodology')}
             </div>
             <h2 className="text-3xl sm:text-[34px] font-bold tracking-tight text-white">
-              Deterministic Provenance Meets Evidence-Grounded Synthesis
+              {tr('Deterministic Provenance Meets Evidence-Grounded Synthesis')}
             </h2>
             <p className="text-[15px] leading-relaxed text-[#9DB3C2]">
-              Conventional fact-checking classifiers issue opaque true/false labels without citing
-              verifiable evidence or tracking how claims mutate across platforms. TruthLens executes
-              a four-stage LangGraph pipeline where every assertion is clustered canonically,
-              modeled over network topology, and verified against indexed fact-checks prior to
-              human sign-off.
+              {tr('Conventional fact-checking classifiers issue opaque true/false labels without citing verifiable evidence or tracking how claims mutate across platforms. TruthLens executes a four-stage LangGraph pipeline where every assertion is clustered canonically, modeled over network topology, and verified against indexed fact-checks prior to human sign-off.')}
             </p>
           </div>
 
@@ -307,14 +304,14 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-mono-code font-semibold uppercase tracking-wider text-[#14E6B8]">
-                      {item.stage}
+                      {tr(item.stage)}
                     </span>
                     <span className="text-[11px] font-mono-code text-[#8CA4B5]">
-                      {item.metric}
+                      {tr(item.metric)}
                     </span>
                   </div>
-                  <h3 className="text-[17px] font-semibold text-white">{item.title}</h3>
-                  <p className="text-[13.5px] leading-relaxed text-[#9EB4C3]">{item.summary}</p>
+                  <h3 className="text-[17px] font-semibold text-white">{tr(item.title)}</h3>
+                  <p className="text-[13.5px] leading-relaxed text-[#9EB4C3]">{tr(item.summary)}</p>
                 </div>
               </div>
             ))}
@@ -371,15 +368,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="lg:col-span-7 space-y-6">
               <div className="space-y-3">
                 <div className="text-[11px] font-mono-code uppercase tracking-[0.18em] text-[#14E6B8] font-semibold">
-                  About TruthLens
+                  {tr('About TruthLens')}
                 </div>
                 <h2 className="text-3xl sm:text-[34px] font-bold tracking-tight text-white">
-                  Built for High-Stakes Verification &amp; Response Teams
+                  {tr('Built for High-Stakes Verification & Response Teams')}
                 </h2>
                 <p className="text-[15px] leading-relaxed text-[#9DB3C2]">
-                  TruthLens is engineered for investigative journalists, civic election monitors,
-                  public-health advisories, and trust-and-safety operators who require inspectable
-                  evidence trails rather than black-box moderation scores.
+                  {tr('TruthLens is engineered for investigative journalists, civic election monitors, public-health advisories, and trust-and-safety operators who require inspectable evidence trails rather than black-box moderation scores.')}
                 </p>
               </div>
 
@@ -401,8 +396,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div key={pt.title} className="flex items-start gap-3 hero-glass-card rounded-xl p-4">
                     <CheckCircle2 className="w-4.5 h-4.5 text-[#14E6B8] shrink-0 mt-0.5" />
                     <div>
-                      <div className="text-sm font-semibold text-white">{pt.title}</div>
-                      <div className="text-xs leading-relaxed text-[#98B0C0] mt-1">{pt.desc}</div>
+                      <div className="text-sm font-semibold text-white">{tr(pt.title)}</div>
+                      <div className="text-xs leading-relaxed text-[#98B0C0] mt-1">{tr(pt.desc)}</div>
                     </div>
                   </div>
                 ))}
@@ -461,7 +456,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 onClick={() => setPage('dashboard')}
                 className="w-full py-2.5 rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>Open Operator Dashboard</span>
+                <span>{tr('Open Operator Dashboard')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

@@ -8,14 +8,52 @@
  * grounding the whole system depends on.
  */
 
-export type Lang = 'en' | 'hi' | 'mr' | 'te';
+export type Lang =
+  | 'en'
+  | 'hi'
+  | 'mr'
+  | 'te'
+  | 'gu'
+  | 'bn'
+  | 'ta'
+  | 'kn'
+  | 'ml'
+  | 'pa'
+  | 'ur'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'ar'
+  | 'ja'
+  | 'ko'
+  | 'zh'
+  | 'pt'
+  | 'ru';
 
 export const LANGUAGES: { code: Lang; label: string; native: string }[] = [
   { code: 'en', label: 'English', native: 'English' },
-  { code: 'hi', label: 'Hindi', native: 'हिंदी' },
+  { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
   { code: 'mr', label: 'Marathi', native: 'मराठी' },
   { code: 'te', label: 'Telugu', native: 'తెలుగు' },
+  { code: 'gu', label: 'Gujarati', native: 'ગુજરાતી' },
+  { code: 'bn', label: 'Bengali', native: 'বাংলা' },
+  { code: 'ta', label: 'Tamil', native: 'தமிழ்' },
+  { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ' },
+  { code: 'ml', label: 'Malayalam', native: 'മലയാളം' },
+  { code: 'pa', label: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+  { code: 'ur', label: 'Urdu', native: 'اردو' },
+  { code: 'es', label: 'Spanish', native: 'Español' },
+  { code: 'fr', label: 'French', native: 'Français' },
+  { code: 'de', label: 'German', native: 'Deutsch' },
+  { code: 'ar', label: 'Arabic', native: 'العربية' },
+  { code: 'ja', label: 'Japanese', native: '日本語' },
+  { code: 'ko', label: 'Korean', native: '한국어' },
+  { code: 'zh', label: 'Chinese', native: '中文' },
+  { code: 'pt', label: 'Portuguese', native: 'Português' },
+  { code: 'ru', label: 'Russian', native: 'Русский' },
 ];
+
+export const PRIMARY_LANGUAGES = LANGUAGES.slice(0, 4);
 
 type Dict = Record<string, string>;
 
@@ -497,9 +535,9 @@ const te: Dict = {
   'domain.other': 'ఇతరాలు',
 };
 
-export const TRANSLATIONS: Record<Lang, Dict> = { en, hi, mr, te };
+export const TRANSLATIONS: Partial<Record<Lang, Dict>> = { en, hi, mr, te };
 
 /** Falls back to English, then to the key itself, so a missing string is never blank. */
 export function translate(lang: Lang, key: string): string {
-  return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en[key] ?? key;
+  return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en?.[key] ?? key;
 }

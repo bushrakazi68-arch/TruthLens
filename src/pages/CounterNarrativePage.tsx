@@ -9,10 +9,11 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { DOMAIN_LABELS, IncidentClaim, MainAppPage } from '../types';
-import { severityOf } from '../lib/ui';
+import { claimRelativeAge, severityOf } from '../lib/ui';
 import { AuditChainBadge } from '../components/AuditChainBadge';
 import { TranslatePanel } from '../components/TranslatePanel';
 import { GlassShieldPedestal3D } from '../components/GlassIcons3D';
+import { useLanguage } from '../context/LanguageContext';
 import { EvidenceRefreshResult, SOURCE_TYPE_LABEL, describeRefresh, formatWhen, sourceTypeOf } from '../lib/evidence';
 
 const ACTION_LABEL: Record<string, string> = {
@@ -68,6 +69,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
   onRefreshClaimEvidence,
   setPage,
 }) => {
+  const { tr } = useLanguage();
   const [variant, setVariant] = useState<VariantTab>('full');
   const [isEditing, setIsEditing] = useState(false);
   const [editedText, setEditedText] = useState('');
@@ -99,15 +101,15 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
       <div className="space-y-4">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
-            Counter Narrative
+            {tr('Counter Narrative')}
           </h1>
           <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-            Generate and review evidence-based corrections
+            {tr('Generate and review evidence-based corrections')}
           </p>
         </div>
         <div className="premium-card p-10 text-center space-y-3">
           <p className="text-sm text-[var(--text-muted)]">
-            Select a claim from Live Claims to inspect or publish its evidence-grounded counter narrative.
+            {tr('Select a claim from Live Claims to inspect or publish its evidence-grounded counter narrative.')}
           </p>
           {setPage && (
             <button
@@ -115,7 +117,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
               onClick={() => setPage('live_claims')}
               className="px-4 py-2 rounded-lg bg-[#14E6B8] text-[#04211A] text-xs font-semibold cursor-pointer"
             >
-              Browse Live Claims
+              {tr('Browse Live Claims')}
             </button>
           )}
         </div>
@@ -226,10 +228,10 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">
-            Counter Narrative
+            {tr('Counter Narrative')}
           </h1>
           <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-            Generate and review evidence-based corrections
+            {tr('Generate and review evidence-based corrections')}
           </p>
         </div>
 
@@ -246,7 +248,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
               >
                 {incidents.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.id}: {c.claimText.slice(0, 48)}...
+                    {claimRelativeAge(c)} · {tr(c.claimText).slice(0, 48)}...
                   </option>
                 ))}
               </select>
@@ -269,7 +271,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
             <div className="lg:col-span-5 premium-card p-5 flex flex-col justify-between space-y-4">
               <div className="space-y-3">
                 <div className="text-[12.5px] font-medium text-[var(--text-muted)]">
-                  Original Claim
+                  {tr('Original Claim')}
                 </div>
                 <h2 className="text-[17px] font-semibold leading-snug text-[var(--page-fg)]">
                   “{translated.claim}”
@@ -280,10 +282,10 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border capitalize ${sevBadge}`}
                 >
-                  {sev}
+                  {tr(sev)}
                 </span>
                 <span className="text-[12.5px] text-[var(--text-muted)]">
-                  Confidence:{' '}
+                  {tr('Confidence')}:{' '}
                   <strong className="font-mono-code text-[var(--page-fg)]">
                     {((currentIncident.detector?.confidence ?? 0) / 100).toFixed(2)}
                   </strong>
@@ -308,8 +310,8 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                   )}
                   <span className={grounded ? 'text-[#14E6B8]' : 'text-amber-400'}>
                     {grounded
-                      ? 'Generated Counter Narrative'
-                      : 'Insufficient Evidence — Draft Refused'}
+                      ? tr('Generated Counter Narrative')
+                      : tr('Insufficient Evidence — Draft Refused')}
                   </span>
                 </div>
 
@@ -386,27 +388,28 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
         )}
       </TranslatePanel>
 
-      {/* Bottom layout: evidence, human review, release and audit trail on the left; shield on the right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 space-y-5">
-          {/* Evidence actually used for THIS claim */}
-          <div className="premium-card p-5 space-y-3.5">
+      {/* Middle Row: Evidence Used + Human Review & Release Workflow */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left: Evidence actually used for THIS claim */}
+        <div className="lg:col-span-7 premium-card p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-[14px] font-semibold text-[var(--page-fg)]">Evidence used</h3>
-              <span className="text-[11px] font-mono-code text-[var(--text-muted)]">{sources.length} used</span>
+              <h3 className="text-[14.5px] font-semibold text-[var(--page-fg)]">{tr('Evidence used')}</h3>
+              <span className="px-2 py-0.5 rounded-md bg-[var(--bg-sunken)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-muted)]">
+                {sources.length} {tr('used')}
+              </span>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               Fact-checks gathered for this claim (live, in its own language, plus the closest documents
-              already in the store). The drafter ignores anything about a different claim; these are the
-              sources it actually relied on, and the only facts it was allowed to use.
+              already in the store). The drafter relies strictly on these verified sources.
             </p>
 
             {sources.length === 0 ? (
-              <div className="py-5 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-sunken)] rounded-xl border border-[var(--border-subtle)]">
+              <div className="py-6 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-sunken)] rounded-xl border border-[var(--border-subtle)]">
                 No evidence has been matched to this claim yet.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[280px] overflow-y-auto pr-1">
                 {sources.map((src) => {
                   const type = sourceTypeOf({ id: src.id, text: '', source_type: src.sourceType });
                   const link = /^https?:\/\//i.test(src.url) ? src.url : '';
@@ -430,7 +433,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                           <span className="text-[10px] font-mono-code uppercase text-[var(--text-muted)]">fact-check</span>
                         )}
                       </div>
-                      <p className="text-[13px] text-[var(--page-fg)]">{src.keyEvidenceQuote}</p>
+                      <p className="text-[13px] text-[var(--page-fg)]">{tr(src.keyEvidenceQuote)}</p>
                       {(link || when) && (
                         <div className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-[var(--text-muted)]">
                           {link && (
@@ -451,40 +454,45 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                 })}
               </div>
             )}
-
-            {onRefreshClaimEvidence && (
-              <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={findState.busy}
-                  onClick={async () => {
-                    setFindState({ busy: true, message: 'Searching fact-checker sources…' });
-                    const result = await onRefreshClaimEvidence(currentIncident.id);
-                    setFindState({
-                      busy: false,
-                      message: result ? describeRefresh(result) : 'Could not search for evidence (backend unavailable).',
-                    });
-                  }}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] disabled:opacity-60 cursor-pointer"
-                >
-                  {findState.busy ? 'Searching…' : 'Find live evidence & redraft'}
-                </button>
-                {findState.message && (
-                  <span className="text-xs text-[var(--text-muted)]" aria-live="polite">{findState.message}</span>
-                )}
-              </div>
-            )}
           </div>
 
+          {onRefreshClaimEvidence && (
+            <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={findState.busy}
+                onClick={async () => {
+                  setFindState({ busy: true, message: 'Searching fact-checker sources…' });
+                  const result = await onRefreshClaimEvidence(currentIncident.id);
+                  setFindState({
+                    busy: false,
+                    message: result ? describeRefresh(result) : 'Could not search for evidence (backend unavailable).',
+                  });
+                }}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] disabled:opacity-60 cursor-pointer"
+              >
+                {findState.busy ? 'Searching…' : 'Find live evidence & redraft'}
+              </button>
+              {findState.message && (
+                <span className="text-xs text-[var(--text-muted)]" aria-live="polite">{findState.message}</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Stacked Human Review & Release Controls */}
+        <div className="lg:col-span-5 flex flex-col gap-5">
           {/* Human review decision */}
-          <div className="premium-card p-5">
-            <h3 className="text-[14px] font-semibold text-[var(--page-fg)] mb-1">Human review</h3>
-            <p className="text-xs text-[var(--text-muted)] mb-3.5">
-              Decisions are written to Neo4j as a Review node plus an audit event.
-            </p>
+          <div className="premium-card p-5 flex-1 flex flex-col justify-between">
+            <div>
+              <h3 className="text-[14.5px] font-semibold text-[var(--page-fg)] mb-1">{tr('Human review')}</h3>
+              <p className="text-xs text-[var(--text-muted)] mb-3.5">
+                {tr('Decisions are written to Neo4j as a Review node plus an audit event.')}
+              </p>
+            </div>
             {decided ? (
               <div className={`text-sm font-semibold ${review === 'approved' ? 'text-[#14E6B8]' : 'text-rose-400'}`}>
-                {review === 'approved' ? 'Approved' : 'Rejected'}
+                {review === 'approved' ? tr('Approved') : tr('Rejected')}
                 {currentIncident.humanReview?.reviewedAt ? (
                   <span className="text-[var(--text-muted)] font-normal"> · {currentIncident.humanReview.reviewedAt}</span>
                 ) : null}
@@ -496,72 +504,141 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                   onClick={() => handleReviewDecision(currentIncident.id, true)}
                   className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] cursor-pointer"
                 >
-                  Approve
+                  {tr('Approve')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleReviewDecision(currentIncident.id, false)}
                   className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-500/12 border border-rose-500/40 text-rose-400 cursor-pointer"
                 >
-                  Reject
+                  {tr('Reject')}
                 </button>
               </div>
             )}
           </div>
 
           {/* Release / export: only after a reviewer has approved */}
-          <div className="premium-card p-5">
-            <h3 className="text-[14px] font-semibold text-[var(--page-fg)] mb-1">Release</h3>
-            <p className="text-xs text-[var(--text-muted)] mb-3.5">
-              Export the full report, or record a release decision. Available once a reviewer has approved a
-              grounded counter-narrative.
-            </p>
-
-            {!grounded ? (
-              <p className="text-sm text-[var(--text-muted)]">
-                Nothing to release — no counter-narrative was generated for this claim.
+          <div className="premium-card p-5 flex-1 flex flex-col justify-between">
+            <div>
+              <h3 className="text-[14.5px] font-semibold text-[var(--page-fg)] mb-1">{tr('Release')}</h3>
+              <p className="text-xs text-[var(--text-muted)] mb-3.5">
+                Export the full report, or record a release decision once approved.
               </p>
-            ) : review !== 'approved' ? (
-              <p className="text-sm text-amber-400/90">Approve this counter-narrative above before releasing it.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={downloadReport}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer"
-                >
-                  Download report (.txt)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer"
-                >
-                  {copied ? 'Copied' : 'Copy counter-narrative'}
-                </button>
-                <button
-                  type="button"
-                  onClick={publish}
-                  disabled={publishState === 'sending' || publishState === 'done'}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] disabled:opacity-50 cursor-pointer"
-                >
-                  {publishState === 'sending' ? 'Recording…' : publishState === 'done' ? 'Release recorded' : 'Publish'}
-                </button>
-              </div>
-            )}
+            </div>
 
-            {trail.some((e) => e.action === 'narrative_published') && publishState !== 'done' && (
-              <p className="text-xs text-[#14E6B8] mt-3">Already released — see the audit trail below.</p>
-            )}
-            {publishState === 'error' && (
-              <p className="text-xs text-rose-400 mt-3">Could not record the release — the backend was unreachable.</p>
-            )}
+            <div>
+              {!grounded ? (
+                <p className="text-xs text-[var(--text-muted)] bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2.5">
+                  Nothing to release — no counter-narrative was generated for this claim.
+                </p>
+              ) : review !== 'approved' ? (
+                <p className="text-xs text-amber-400/90 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2.5">
+                  Approve this counter-narrative above before releasing it.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadReport}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer"
+                  >
+                    Download (.txt)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer"
+                  >
+                    {copied ? 'Copied' : 'Copy text'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={publish}
+                    disabled={publishState === 'sending' || publishState === 'done'}
+                    className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14E6B8] hover:bg-[#2FF3C8] text-[#04211A] disabled:opacity-50 cursor-pointer"
+                  >
+                    {publishState === 'sending' ? 'Recording…' : publishState === 'done' ? 'Release recorded' : 'Publish'}
+                  </button>
+                </div>
+              )}
+
+              {trail.some((e) => e.action === 'narrative_published') && publishState !== 'done' && (
+                <p className="text-xs text-[#14E6B8] mt-2.5">Already released — see the audit trail below.</p>
+              )}
+              {publishState === 'error' && (
+                <p className="text-xs text-rose-400 mt-2.5">Could not record the release — the backend was unreachable.</p>
+              )}
+            </div>
           </div>
         </div>
+      </div>
 
-        {/* Right: 3D Illuminated Shield Pedestal */}
-        <div className="lg:col-span-4 flex items-center justify-center py-2">
-          <GlassShieldPedestal3D className="w-48 h-44" />
+      {/* Bottom Row: Neo4j Audit Trail + Containment Protection Shield */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-8 premium-card p-5 flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="text-[14.5px] font-semibold text-[var(--page-fg)]">{tr('Audit trail')}</h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                {trail.length} {tr('events recorded in Neo4j.')}
+              </p>
+            </div>
+            <AuditChainBadge claimId={currentIncident.id} />
+          </div>
+
+          {trail.length === 0 ? (
+            <p className="text-sm text-[var(--text-muted)] py-4">{tr('No audit events for this claim.')}</p>
+          ) : (
+            <div className="space-y-4 border-l border-[#14E6B8]/30 pl-5 ml-2 max-h-[290px] overflow-y-auto pr-2">
+              {trail.map((step, i) => (
+                <div key={i} className="relative">
+                  <span className="absolute -left-[27px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#14E6B8]" />
+                  <div className="text-[11px] font-mono-code text-[var(--text-muted)]">
+                    {step.timestamp?.replace('T', ' ').slice(0, 19) || '—'}
+                  </div>
+                  <div className="text-sm text-[var(--page-fg)] font-semibold">
+                    {tr(ACTION_LABEL[step.action] || step.action)}
+                  </div>
+                  <div className="text-xs text-[var(--text-muted)]">
+                    {AGENT_FOR[step.action] ? `${tr(AGENT_FOR[step.action])} · ` : ''}
+                    {tr(step.details)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom-Right: Framed Containment Verification Shield */}
+        <div className="lg:col-span-4 premium-card p-5 flex flex-col items-center justify-between text-center">
+          <div className="w-full flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--page-fg)]">{tr('Containment Integrity')}</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                grounded && review === 'approved'
+                  ? 'bg-[#14E6B8]/12 text-[#14E6B8] border-[#14E6B8]/35'
+                  : grounded
+                  ? 'bg-cyan-500/12 text-cyan-400 border-cyan-500/35'
+                  : 'bg-amber-500/12 text-amber-400 border-amber-500/35'
+              }`}
+            >
+              {grounded && review === 'approved'
+                ? tr('Ready')
+                : grounded
+                ? tr('Pending Review')
+                : tr('Needs Evidence')}
+            </span>
+          </div>
+
+          <div className="my-2 flex items-center justify-center">
+            <GlassShieldPedestal3D className="w-44 h-40" />
+          </div>
+
+          <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 w-full">
+            {grounded
+              ? tr('Draft grounded against retrieved fact-checks and linked in the SHA-256 Neo4j ledger.')
+              : tr('Publication remains blocked until matching counter-evidence is verified.')}
+          </p>
         </div>
       </div>
 
@@ -570,7 +647,6 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
           <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-start gap-3">
-              <span className="text-2xl">✅</span>
               <div>
                 <h3 className="text-base font-bold text-[var(--page-fg)]">Release recorded</h3>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5 font-mono-code">
@@ -610,36 +686,6 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
           </div>
         </div>
       )}
-
-      {/* Real audit trail from Neo4j */}
-      <div className="premium-card p-5">
-        <h3 className="text-[14px] font-semibold text-[var(--page-fg)] mb-1">Audit trail</h3>
-        <p className="text-xs text-[var(--text-muted)] mb-4">{trail.length} events recorded in Neo4j.</p>
-        <div className="mb-5">
-          <AuditChainBadge claimId={currentIncident.id} />
-        </div>
-        {trail.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)]">No audit events for this claim.</p>
-        ) : (
-          <div className="space-y-5 border-l border-[#14E6B8]/30 pl-5 ml-2">
-            {trail.map((step, i) => (
-              <div key={i} className="relative">
-                <span className="absolute -left-[27px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#14E6B8]" />
-                <div className="text-[11px] font-mono-code text-[var(--text-muted)]">
-                  {step.timestamp?.replace('T', ' ').slice(0, 19) || '—'}
-                </div>
-                <div className="text-sm text-[var(--page-fg)] font-semibold">
-                  {ACTION_LABEL[step.action] || step.action}
-                </div>
-                <div className="text-xs text-[var(--text-muted)]">
-                  {AGENT_FOR[step.action] ? `${AGENT_FOR[step.action]} · ` : ''}
-                  {step.details}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 };

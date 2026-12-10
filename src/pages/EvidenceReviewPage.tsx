@@ -32,14 +32,14 @@ import {
 export type { EvidenceDoc, EvidenceStore } from '../lib/evidence';
 
 const TYPE_BADGE: Record<EvidenceSourceType, string> = {
-  live: 'bg-cyan-950 text-cyan-300 border-cyan-800',
-  user: 'bg-violet-950 text-violet-300 border-violet-800',
-  seed: 'bg-slate-900 text-slate-400 border-slate-700',
+  live: 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300 border-cyan-500/35',
+  user: 'bg-violet-500/12 text-violet-700 dark:text-violet-300 border-violet-500/35',
+  seed: 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)]',
 };
 
 const selectClass = (active: boolean) =>
-  `bg-slate-950 border rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 ${
-    active ? 'border-cyan-500/70' : 'border-slate-700'
+  `bg-[var(--bg-surface)] border rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer transition-colors ${
+    active ? 'border-[var(--accent-primary)]' : 'border-[var(--border-subtle)]'
   }`;
 
 /** Only http(s) links are rendered as links: feed data is not trusted to be a safe URL. */
@@ -76,13 +76,12 @@ const LiveEvidencePanel = ({
         if (!s) return;
         setRun(s);
         const running = s.state === 'running';
-        if (running || wasRunning.current) onChanged(); // keep the list live, then once more at the end
+        if (running || wasRunning.current) onChanged();
         wasRunning.current = running;
         if (running) timer.current = window.setTimeout(poll, 2500);
       })
       .catch(() => {});
 
-  // Pick up a run that is already going (for example after a page reload).
   useEffect(() => {
     poll();
     return () => window.clearTimeout(timer.current);
@@ -108,18 +107,19 @@ const LiveEvidencePanel = ({
       .finally(() => setStarting(false));
   };
 
+  const { tr } = useLanguage();
   const running = run?.state === 'running';
   const src = store.sources;
 
   return (
-    <div className="rounded-md border border-slate-700/80 bg-slate-900/40 p-4 space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-        <span className="uppercase tracking-widest text-slate-500">Live sources</span>
-        <span className="px-2 py-0.5 rounded border border-slate-700">
-          Fact-checker feeds · हिंदी · मराठी · తెలుగు · English
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+        <span className="uppercase tracking-widest font-semibold text-[var(--text-muted)]">{tr('Live sources')}</span>
+        <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--page-fg)]">
+          {tr('Fact-checker feeds (Hindi, Marathi, Telugu, English)')}
         </span>
-        <span className="px-2 py-0.5 rounded border border-slate-700">
-          Google Fact Check: {src?.factcheck_api.configured ? 'connected' : 'not set up'}
+        <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--page-fg)]">
+          {tr('Google Fact Check')}: {src?.factcheck_api.configured ? tr('connected') : tr('not set up')}
         </span>
       </div>
 
@@ -128,18 +128,18 @@ const LiveEvidencePanel = ({
           type="button"
           onClick={start}
           disabled={starting || running}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white disabled:opacity-60"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-60 cursor-pointer"
         >
           <RefreshCw size={13} className={running ? 'animate-spin' : ''} />
-          {running ? 'Searching…' : 'Fetch live evidence for claims without a counter-narrative'}
+          <span>{running ? tr('Searching…') : tr('Fetch live evidence for claims without a counter-narrative')}</span>
         </button>
-        <span className="text-xs text-slate-500">
-          Every new claim already gets live evidence automatically while it is analysed.
+        <span className="text-xs text-[var(--text-muted)]">
+          {tr('Every new claim already gets live evidence automatically while it is analysed.')}
         </span>
       </div>
 
       {run && run.state !== 'idle' && (
-        <p className="text-xs text-slate-300" aria-live="polite">
+        <p className="text-xs text-[var(--page-fg)]" aria-live="polite">
           {run.total === 0
             ? 'Every claim already has a counter-narrative.'
             : `${running ? 'Checking' : 'Checked'} ${run.done} of ${run.total} claims · ${run.found} live document${
@@ -148,11 +148,11 @@ const LiveEvidencePanel = ({
                 run.failed ? ` · ${run.failed} failed` : ''
               }`}
           {!running && run.failed > 0 && run.error ? (
-            <span className="text-amber-300/90"> (last error: {run.error})</span>
+            <span className="text-amber-600 dark:text-amber-300"> (last error: {run.error})</span>
           ) : null}
         </p>
       )}
-      {error && <p className="text-xs text-rose-300">{error}</p>}
+      {error && <p className="text-xs text-rose-600 dark:text-rose-300">{error}</p>}
     </div>
   );
 };
@@ -161,68 +161,71 @@ const EvidenceCard: React.FC<{
   doc: EvidenceDoc;
   openClaim: (id: string) => void;
 }> = ({ doc, openClaim }) => {
+  const { lang, tr } = useLanguage();
   const type = sourceTypeOf(doc);
-  const lang = languageOf(doc);
-  const nativeLang = LANGUAGES.find((l) => l.code === lang)?.native ?? lang;
+  const docLang = languageOf(doc);
+  const langEntry = LANGUAGES.find((l) => l.code === docLang);
+  const langChipLabel = lang === 'en' ? langEntry?.label ?? docLang : langEntry?.native ?? docLang;
   const link = safeUrl(doc.url);
   const when = formatWhen(doc.fetched_at);
   const published = formatWhen(doc.published);
 
   return (
-    <div className="rounded-xl border border-slate-800 p-4 bg-slate-950/40 flex flex-col">
-      <div className="flex flex-wrap items-center gap-2 mb-1.5">
-        <span className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border ${TYPE_BADGE[type]}`}>
-          {SOURCE_TYPE_LABEL[type]}
+    <div className="rounded-xl border border-[var(--border-subtle)] p-4 bg-[var(--bg-sunken)] flex flex-col">
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <span className={`text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded border font-semibold ${TYPE_BADGE[type]}`}>
+          {tr(SOURCE_TYPE_LABEL[type])}
         </span>
-        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+        <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--accent-border)] font-semibold">
           {doc.publisher || 'source'}
         </span>
-        {lang !== 'en' && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-900">
-            {nativeLang}
+        {docLang !== 'en' && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/35 font-medium">
+            {tr(`Source: ${langChipLabel}`)}
           </span>
         )}
       </div>
 
-      <p className="text-sm text-slate-200 flex-1">{doc.text}</p>
+      <p className="text-[13.5px] leading-relaxed text-[var(--page-fg)] flex-1">{tr(doc.text)}</p>
 
       {(link || when || published) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">
           {link && (
             <a
               href={link}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+              className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline underline-offset-2"
             >
-              Read source <ExternalLink size={11} />
+              {tr('Read source')} <ExternalLink size={11} />
             </a>
           )}
-          {published && <span>Published {published}</span>}
-          {when && <span>{type === 'user' ? 'Added' : 'Fetched'} {when}</span>}
+          {published && <span>{tr('Published')} {published}</span>}
+          {when && <span>{tr(type === 'user' ? 'Added' : 'Fetched')} {when}</span>}
         </div>
       )}
 
       {doc.used_by?.length ? (
-        <div className="mt-3 pt-3 border-t border-slate-800">
-          <div className="text-[10px] uppercase tracking-widest text-slate-500 mb-1.5">
-            Rebuts {doc.used_by.length} claim{doc.used_by.length === 1 ? '' : 's'}
+        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold mb-1.5">
+            {tr('Rebuts')} {doc.used_by.length} {tr(doc.used_by.length === 1 ? 'claim' : 'claims')}
           </div>
           <div className="space-y-1">
             {doc.used_by.map((u) => (
               <button
                 key={u.id}
+                type="button"
                 onClick={() => openClaim(u.id)}
-                className="block text-left text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                className="block text-left text-xs font-medium text-[var(--accent-primary)] hover:underline underline-offset-2 cursor-pointer"
               >
-                “{u.claim}”
+                “{tr(u.claim)}”
               </button>
             ))}
           </div>
         </div>
       ) : (
-        <div className="mt-3 pt-3 border-t border-slate-800 text-[11px] text-slate-600">
-          Not yet matched to any claim.
+        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
+          {tr('Not yet matched to any claim.')}
         </div>
       )}
     </div>
@@ -248,17 +251,14 @@ export const EvidenceReviewPage = ({
   setPage: (p: MainAppPage) => void;
   handleReviewDecision: (id: string, approved: boolean) => void;
 }) => {
-  const { t, td } = useLanguage();
+  const { t, td, tr } = useLanguage();
   const [filters, setFilters] = useState<EvidenceFilters>(NO_EVIDENCE_FILTERS);
   const setFilter = <K extends keyof EvidenceFilters>(key: K, value: EvidenceFilters[K]) =>
     setFilters((f) => ({ ...f, [key]: value }));
-  // Nothing is listed until a subject is chosen: the corpus runs to well over
-  // a hundred documents and dumping them all at once is unreadable.
   const [domain, setDomain] = useState<ClaimDomain | 'all' | null>(null);
   const [draft, setDraft] = useState('');
   const [draftUrl, setDraftUrl] = useState('');
   const [draftDomain, setDraftDomain] = useState<ClaimDomain | ''>('');
-  // Per-claim "find live evidence" outcome, keyed by claim id.
   const [finding, setFinding] = useState<Record<string, string>>({});
 
   const openClaim = (id: string) => {
@@ -275,11 +275,9 @@ export const EvidenceReviewPage = ({
     }));
   };
 
-  /** Document count per subject across the whole corpus, for the chooser. */
   const tally = useMemo(() => domainTally(evidenceStore.documents), [evidenceStore.documents]);
   const latest = useMemo(() => newestLive(evidenceStore.documents, 4), [evidenceStore.documents]);
 
-  /** Filter + group evidence by subject domain, most-used first. */
   const grouped = useMemo(() => {
     const filtered = evidenceStore.documents.filter((d) => domain !== null && matchesEvidence(d, filters, domain));
 
@@ -290,7 +288,6 @@ export const EvidenceReviewPage = ({
       byDomain.get(k)!.push(d);
     }
     for (const list of byDomain.values()) {
-      // Most used first; among equals the freshest (list order is newest first).
       list.sort((a, b) => (b.used_by?.length ?? 0) - (a.used_by?.length ?? 0));
     }
     return DOMAIN_ORDER.filter((d) => byDomain.has(d)).map((d) => ({
@@ -303,11 +300,7 @@ export const EvidenceReviewPage = ({
   const linked = evidenceStore.documents.filter((d) => d.used_by?.length).length;
   const liveCount = evidenceStore.by_source_type?.live ?? 0;
 
-  /** Claims awaiting a human decision, grouped by the same domains. */
   const queueByDomain = useMemo(() => {
-    // Everything the pipeline has analysed and no human has ruled on yet.
-    // Previously this only listed claims escalated to `hitl_gate`, so the
-    // queue sat empty while analysed claims had nowhere to be reviewed.
     const queue = incidents
       .filter((i) => i.humanReview.status === 'pending')
       .sort((a, b) => (b.detector?.confidence ?? 0) - (a.detector?.confidence ?? 0));
@@ -323,7 +316,7 @@ export const EvidenceReviewPage = ({
   const queueCount = queueByDomain.reduce((n, g) => n + g.claims.length, 0);
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <PageHeader
         kicker={t('ev.kicker2')}
         title={t('ev.title2')}
@@ -332,48 +325,48 @@ export const EvidenceReviewPage = ({
 
       {/* ── RAG vector store ───────────────────────────────── */}
       <section>
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm tracking-widest uppercase text-slate-400 font-bold">
-            Evidence store
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5">
+          <h2 className="text-xs sm:text-sm tracking-widest uppercase text-[var(--text-muted)] font-bold">
+            {tr('Evidence store')}
           </h2>
-          <span className="text-xs text-slate-500">
-            {evidenceStore.count} indexed · {liveCount} live · {linked} linked to a claim
+          <span className="text-xs font-mono-code text-[var(--text-muted)]">
+            {evidenceStore.count} {tr('indexed')} · {liveCount} {tr('live')} · {linked} {tr('linked to a claim')}
           </span>
         </div>
 
-        <div className="premium-card p-6 space-y-5">
-          <div className="rounded-md border border-cyan-900/60 bg-cyan-950/20 p-3 text-xs text-slate-300">
-            <span className="font-bold text-cyan-300">These are published fact-checks, not misinformation.</span>{' '}
+        <div className="premium-card p-4 sm:p-6 space-y-5">
+          <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-tint)] p-3.5 text-xs text-[var(--page-fg)] leading-relaxed">
+            <span className="font-bold text-[var(--accent-primary)]">
+              These are published fact-checks, not misinformation.
+            </span>{' '}
             <b>Live</b> evidence is fetched for each claim while it is analysed, from fact-checkers in
-            the claim&rsquo;s own language. Ordinary news and social posts are never used as evidence. <b>Added by you</b> is what you inject below.{' '}
-            <b>Curated</b> fact-checks were indexed in advance. The Narrative Drafter can only assert what
-            it finds here, and ignores anything about a different claim. Where a document was used to
-            rebut a claim, that claim is linked underneath it.
+            the claim&rsquo;s own language. Ordinary news and social posts are never used as evidence.{' '}
+            <b>Added by you</b> is what you inject below. <b>Curated</b> fact-checks were indexed in advance.
           </div>
 
           <LiveEvidencePanel store={evidenceStore} onChanged={onEvidenceChanged} />
 
-          {/* Filters - only meaningful once a subject has been chosen */}
+          {/* Filters - shown once a subject is selected */}
           <div className={`flex flex-wrap items-center gap-2 ${domain === null ? 'hidden' : ''}`}>
-            <button onClick={() => setDomain(null)} className="filter-chip">
+            <button type="button" onClick={() => setDomain(null)} className="filter-chip">
               &larr; {t('ev.backToCategories')}
             </button>
             {domain !== null && domain !== 'all' && (
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-[var(--text-muted)]">
                 {t('ev.showingFrom')}{' '}
-                <b className="text-cyan-300">{td(domain as ClaimDomain)}</b>
+                <b className="text-[var(--accent-primary)]">{td(domain as ClaimDomain)}</b>
               </span>
             )}
             <select
               value={filters.source}
               onChange={(e) => setFilter('source', e.target.value as EvidenceFilters['source'])}
               aria-label="Filter by source"
-              className={`${selectClass(filters.source !== 'all')} ml-2`}
+              className={selectClass(filters.source !== 'all')}
             >
-              <option value="all">All sources</option>
-              <option value="live">Live</option>
-              <option value="user">Added by you</option>
-              <option value="seed">Curated</option>
+              <option value="all">{tr('All sources')}</option>
+              <option value="live">{tr('Live')}</option>
+              <option value="user">{tr('Added by you')}</option>
+              <option value="seed">{tr('Curated')}</option>
             </select>
             <select
               value={filters.language}
@@ -381,19 +374,19 @@ export const EvidenceReviewPage = ({
               aria-label="Filter by language"
               className={selectClass(filters.language !== 'all')}
             >
-              <option value="all">All languages</option>
-              {LANGUAGES.map((l) => (
+              <option value="all">{tr('All languages')}</option>
+              {LANGUAGES.slice(0, 4).map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.label === l.native ? l.label : `${l.label} · ${l.native}`}
+                  {tr(l.label)}
                 </option>
               ))}
             </select>
-            <label className="flex items-center gap-1.5 text-xs text-slate-400 ml-2 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] px-1 cursor-pointer">
               <input
                 type="checkbox"
                 checked={filters.onlyUsed}
                 onChange={(e) => setFilter('onlyUsed', e.target.checked)}
-                className="accent-cyan-500"
+                className="accent-[var(--accent-primary)]"
               />
               only evidence in use
             </label>
@@ -402,29 +395,30 @@ export const EvidenceReviewPage = ({
               onChange={(e) => setFilter('query', e.target.value)}
               placeholder="Search snippets…"
               aria-label="Search evidence"
-              className="ml-auto bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200 w-56 focus:outline-none focus:border-cyan-500"
+              className="w-full sm:w-56 sm:ml-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
 
           {domain === null ? (
             <div className="space-y-6">
               <div>
-                <h3 className="text-sm font-bold text-slate-200">{t('ev.pickCategory')}</h3>
-                <p className="text-xs text-slate-500 mt-1">
+                <h3 className="text-sm font-bold text-[var(--page-fg)]">{t('ev.pickCategory')}</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
                   {t('ev.pickHint').replace('{n}', String(evidenceStore.count))}
                 </p>
               </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {DOMAIN_ORDER.filter((d) => (tally.get(d)?.total || 0) > 0).map((d) => (
                   <button
                     key={d}
+                    type="button"
                     onClick={() => setDomain(d)}
-                    className="text-left rounded-lg border border-slate-700 hover:border-cyan-500 bg-slate-900/40 hover:bg-cyan-950/30 p-4 transition-all group"
+                    className="text-left rounded-xl border border-[var(--border-subtle)] hover:border-[var(--accent-border)] bg-[var(--bg-sunken)] hover:bg-[var(--accent-tint)] p-4 transition-all group cursor-pointer"
                   >
-                    <div className="text-sm font-bold text-slate-100 group-hover:text-cyan-300">
+                    <div className="text-sm font-bold text-[var(--page-fg)] group-hover:text-[var(--accent-primary)]">
                       {td(d)}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500 mt-1">
+                    <div className="text-[11px] font-mono-code text-[var(--text-muted)] mt-1">
                       {tally.get(d)?.total} {t('ev.docsInCategory')}
                       {tally.get(d)?.live ? ` · ${tally.get(d)?.live} live` : ''}
                     </div>
@@ -434,10 +428,10 @@ export const EvidenceReviewPage = ({
 
               {latest.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-cyan-300 mb-3">
-                    Fetched most recently
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--accent-primary)] mb-3">
+                    {tr('Fetched most recently')}
                   </h3>
-                  <div className="grid md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {latest.map((doc) => (
                       <EvidenceCard key={doc.id} doc={doc} openClaim={openClaim} />
                     ))}
@@ -446,15 +440,15 @@ export const EvidenceReviewPage = ({
               )}
             </div>
           ) : evidenceStore.count === 0 ? (
-            <div className="text-sm text-amber-300/80 border border-amber-800/50 rounded-md p-4">
+            <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/35 rounded-xl p-4">
               The evidence store is empty. Counter-narrative drafting will return “no evidence” until
               evidence is fetched or indexed below.
             </div>
           ) : shown === 0 ? (
-            <div className="text-sm text-slate-500 flex flex-wrap items-center gap-3">
+            <div className="text-sm text-[var(--text-muted)] flex flex-wrap items-center gap-3">
               No evidence matches those filters.
               {hasActiveEvidenceFilters(filters) && (
-                <button onClick={() => setFilters(NO_EVIDENCE_FILTERS)} className="filter-chip">
+                <button type="button" onClick={() => setFilters(NO_EVIDENCE_FILTERS)} className="filter-chip">
                   Clear filters
                 </button>
               )}
@@ -464,13 +458,13 @@ export const EvidenceReviewPage = ({
               {grouped.map(({ domain: d, docs }) => (
                 <div key={d}>
                   <div className="flex items-center gap-2 mb-3">
-                    <h3 className="text-xs font-bold uppercase tracking-widest text-cyan-300">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--accent-primary)]">
                       {td(d)}
                     </h3>
-                    <span className="text-[10px] font-mono text-slate-600">{docs.length}</span>
-                    <div className="flex-1 h-px bg-slate-800" />
+                    <span className="text-[10px] font-mono-code text-[var(--text-muted)]">{docs.length}</span>
+                    <div className="flex-1 h-px bg-[var(--border-subtle)]" />
                   </div>
-                  <div className="grid md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {docs.map((doc) => (
                       <EvidenceCard key={doc.id} doc={doc} openClaim={openClaim} />
                     ))}
@@ -480,19 +474,19 @@ export const EvidenceReviewPage = ({
             </div>
           )}
 
-          {/* Inject your own evidence — written to the same store the drafter reads */}
-          <div className="border-t border-slate-800 pt-4">
-            <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-2">
+          {/* Inject your own evidence */}
+          <div className="border-t border-[var(--border-subtle)] pt-4">
+            <div className="text-[11px] uppercase tracking-widest font-semibold text-[var(--text-muted)] mb-2">
               Inject your own evidence
             </div>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2.5">
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 rows={2}
-                placeholder="Paste a short, factual statement from a trusted source (any of the four languages)…"
+                placeholder="Paste a short, factual statement from a trusted source (any supported language)…"
                 aria-label="Evidence text"
-                className="bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
@@ -500,7 +494,7 @@ export const EvidenceReviewPage = ({
                   onChange={(e) => setDraftUrl(e.target.value)}
                   placeholder="Source link (optional)"
                   aria-label="Source link"
-                  className="flex-1 bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                  className="flex-1 bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
                 <select
                   value={draftDomain}
@@ -516,6 +510,7 @@ export const EvidenceReviewPage = ({
                   ))}
                 </select>
                 <button
+                  type="button"
                   onClick={() => {
                     handleAddEvidence(draft, { url: draftUrl.trim(), domain: draftDomain });
                     setDraft('');
@@ -523,7 +518,7 @@ export const EvidenceReviewPage = ({
                     setDraftDomain('');
                   }}
                   disabled={!draft.trim()}
-                  className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-600 text-white disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-50 cursor-pointer"
                 >
                   Index
                 </button>
@@ -535,27 +530,29 @@ export const EvidenceReviewPage = ({
 
       {/* ── Human review queue, grouped by the same domains ── */}
       <section>
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm tracking-widest uppercase text-amber-300 font-bold">
-            Human review queue
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+          <h2 className="text-xs sm:text-sm tracking-widest uppercase text-amber-600 dark:text-amber-300 font-bold">
+            {tr('Human review queue')}
           </h2>
-          <span className="text-xs text-slate-500">{queueCount} awaiting a decision</span>
+          <span className="text-xs font-mono-code text-[var(--text-muted)]">
+            {queueCount} {tr('awaiting a decision')}
+          </span>
         </div>
 
         {queueCount === 0 ? (
-          <div className="premium-card p-10 text-center text-slate-500">
-            No claims currently require human review.
+          <div className="premium-card p-10 text-center text-[var(--text-muted)]">
+            {tr('No claims currently require human review.')}
           </div>
         ) : (
           <div className="space-y-7">
             {queueByDomain.map(({ domain: d, claims }) => (
               <div key={d}>
                 <div className="flex items-center gap-2 mb-3">
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-amber-300/80">
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-300">
                     {td(d)}
                   </h3>
-                  <span className="text-[10px] font-mono text-slate-600">{claims.length}</span>
-                  <div className="flex-1 h-px bg-slate-800" />
+                  <span className="text-[10px] font-mono-code text-[var(--text-muted)]">{claims.length}</span>
+                  <div className="flex-1 h-px bg-[var(--border-subtle)]" />
                 </div>
 
                 <div className="space-y-4">
@@ -564,83 +561,87 @@ export const EvidenceReviewPage = ({
                     const tone = severityTone(sev);
                     const srcCount = inc.ragDrafter?.sources?.length ?? 0;
                     return (
-                      <div key={inc.id} className="premium-card p-5">
+                      <div key={inc.id} className="premium-card p-4 sm:p-5">
                         {inc.currentStage === 'hitl_gate' && (
-                          <div className="flex items-center gap-2 text-amber-300 text-[10px] font-bold tracking-widest uppercase mb-2">
-                            ⚠ Auto-escalated - high severity
+                          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-300 text-[10px] font-bold tracking-widest uppercase mb-2">
+                            {tr('Auto-escalated - high severity')}
                           </div>
                         )}
-                        <p className="text-slate-100">“{inc.claimText}”</p>
-                        <div className={`flex flex-wrap gap-4 mt-3 text-[11px] uppercase tracking-wider ${tone.text}`}>
-                          <span>Severity {sev}</span>
-                          <span>Confidence {inc.detector?.confidence ?? '—'}%</span>
-                          <span>Origin {inc.origin?.patientZero.username ?? '—'}</span>
-                          <span>Spread {formatReach(inc.spread?.projected6hReachUncontained)}</span>
-                          <span>Evidence {srcCount} src</span>
+                        <p className="text-[15px] font-semibold text-[var(--page-fg)] leading-snug">
+                          “{tr(inc.claimText)}”
+                        </p>
+                        <div className={`flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-[11px] font-semibold uppercase tracking-wider ${tone.text}`}>
+                          <span>{tr('Severity')} {tr(sev)}</span>
+                          <span>{tr('Confidence')} {inc.detector?.confidence ?? '—'}%</span>
+                          <span>{tr('Origin')} {inc.origin?.patientZero.username ?? '—'}</span>
+                          <span>{tr('Spread')} {formatReach(inc.spread?.projected6hReachUncontained)}</span>
+                          <span>{tr('Evidence')} {srcCount}</span>
                         </div>
 
                         {inc.detector?.reasoning && (
-                          <p className="text-sm text-slate-400 mt-3">
-                            <span className="text-slate-500">Why flagged: </span>
-                            {inc.detector.reasoning}
+                          <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-3 leading-relaxed">
+                            <span className="font-semibold text-[var(--page-fg)]">{tr('Why flagged')}: </span>
+                            {tr(inc.detector.reasoning)}
                           </p>
                         )}
 
                         {inc.detector?.manipulationTechniques?.length ? (
-                          <div className="flex flex-wrap gap-1.5 mt-2">
+                          <div className="flex flex-wrap gap-1.5 mt-2.5">
                             {inc.detector.manipulationTechniques.map((tech, i) => (
                               <span
                                 key={i}
-                                className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900"
+                                className="text-[10px] uppercase font-mono-code px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/35 font-medium"
                               >
-                                {tech}
+                                {tr(tech)}
                               </span>
                             ))}
                           </div>
                         ) : null}
 
-                        <p className="text-sm text-slate-400 mt-3">
-                          <span className="text-slate-500">Counter-narrative: </span>
+                        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-3 leading-relaxed">
+                          <span className="font-semibold text-[var(--page-fg)]">{tr('Counter-narrative')}: </span>
                           {srcCount
-                            ? inc.ragDrafter?.counterNarrative.fullRebuttal
-                            : `not generated — no ${DOMAIN_LABELS[d].toLowerCase()} evidence in the store matched this claim.`}
+                            ? tr(inc.ragDrafter?.counterNarrative.fullRebuttal || '')
+                            : tr(`not generated — no ${DOMAIN_LABELS[d].toLowerCase()} evidence in the store matched this claim.`)}
                         </p>
 
                         <div className="flex flex-wrap gap-2 mt-4">
                           <button
+                            type="button"
                             onClick={() => handleReviewDecision(inc.id, true)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-emerald-600 text-white"
+                            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] cursor-pointer"
                           >
-                            Approve
+                            {tr('Approve')}
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleReviewDecision(inc.id, false)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-rose-950 border border-rose-700 text-rose-200"
+                            className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-500/12 border border-rose-500/40 text-rose-700 dark:text-rose-300 cursor-pointer"
                           >
-                            Reject
+                            {tr('Reject')}
                           </button>
                           <button
+                            type="button"
                             onClick={() => openClaim(inc.id)}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-slate-800 border border-slate-600"
+                            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer"
                           >
-                            Open full analysis
+                            {tr('Open full analysis')}
                           </button>
-                          {/* Always offered: a claim that already has sources can still be
-                              re-searched, e.g. when a fact-check was published after it was analysed. */}
                           <button
+                            type="button"
                             onClick={() => findEvidence(inc.id)}
                             disabled={finding[inc.id]?.startsWith('Searching')}
-                            className="px-4 py-2 text-xs font-bold rounded-md bg-cyan-950 border border-cyan-700 text-cyan-200 disabled:opacity-60"
+                            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-border)] text-[var(--accent-primary)] disabled:opacity-60 cursor-pointer"
                           >
                             {finding[inc.id]?.startsWith('Searching')
-                              ? 'Searching…'
+                              ? tr('Searching…')
                               : srcCount
-                                ? 'Refresh live evidence'
-                                : 'Find live evidence'}
+                                ? tr('Refresh live evidence')
+                                : tr('Find live evidence')}
                           </button>
                         </div>
                         {finding[inc.id] && (
-                          <p className="text-xs text-slate-400 mt-2" aria-live="polite">
+                          <p className="text-xs text-[var(--text-muted)] mt-2" aria-live="polite">
                             {finding[inc.id]}
                           </p>
                         )}

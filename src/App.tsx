@@ -1,15 +1,31 @@
 
-import React, { useState, useEffect, useRef } from 'react';
-import { SidebarNav, TopSearchHeader } from './components/Navbar';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
+import { SidebarNav, TopSearchHeader, loadSavedSidebarState } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
-import { DashboardPage } from './pages/DashboardPage';
-import { LiveClaimsPage } from './pages/LiveClaimsPage';
-import { InvestigationPage } from './pages/InvestigationPage';
-import { SpreadIntelligencePage } from './pages/SpreadIntelligencePage';
-import { EvidenceReviewPage } from './pages/EvidenceReviewPage';
 import { EMPTY_EVIDENCE_STORE, EvidenceRefreshResult, EvidenceStore } from './lib/evidence';
-import { CounterNarrativePage } from './pages/CounterNarrativePage';
-import { IngestModal, IngestPayload } from './components/IngestModal';
+import type { IngestPayload } from './components/IngestModal';
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const LiveClaimsPage = lazy(() =>
+  import('./pages/LiveClaimsPage').then((m) => ({ default: m.LiveClaimsPage })),
+);
+const InvestigationPage = lazy(() =>
+  import('./pages/InvestigationPage').then((m) => ({ default: m.InvestigationPage })),
+);
+const SpreadIntelligencePage = lazy(() =>
+  import('./pages/SpreadIntelligencePage').then((m) => ({ default: m.SpreadIntelligencePage })),
+);
+const EvidenceReviewPage = lazy(() =>
+  import('./pages/EvidenceReviewPage').then((m) => ({ default: m.EvidenceReviewPage })),
+);
+const CounterNarrativePage = lazy(() =>
+  import('./pages/CounterNarrativePage').then((m) => ({ default: m.CounterNarrativePage })),
+);
+const IngestModal = lazy(() =>
+  import('./components/IngestModal').then((m) => ({ default: m.IngestModal })),
+);
 import { describeTrace } from './lib/ingestLink';
 import { useLanguage } from './context/LanguageContext';
 import { 
@@ -21,6 +37,7 @@ import {
 } from './types';
 import { CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { GlobalVoiceAssistant } from './components/voice/GlobalVoiceAssistant';
 
 function MisinformationContainmentApp() {
   const { t } = useLanguage();
@@ -524,6 +541,14 @@ function MisinformationContainmentApp() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => loadSavedSidebarState().hidden);
+
+  const handleSetSidebarHidden = (hidden: boolean) => {
+    setSidebarHidden(hidden);
+    try {
+      localStorage.setItem('truthlens_sidebar_hidden', hidden ? 'true' : 'false');
+    } catch {}
+  };
 
   // Subtle opacity crossfade between views
   const pageTransition = {
@@ -543,12 +568,14 @@ function MisinformationContainmentApp() {
           claimsCount={incidents.length}
           evidenceCount={evidenceStore.count}
         />
-        <IngestModal
-          isOpen={isIngestModalOpen}
-          onClose={() => setIsIngestModalOpen(false)}
-          onSubmitClaim={handleSubmitClaim}
-          isProcessing={isProcessing}
-        />
+        <Suspense fallback={null}>
+          <IngestModal
+            isOpen={isIngestModalOpen}
+            onClose={() => setIsIngestModalOpen(false)}
+            onSubmitClaim={handleSubmitClaim}
+            isProcessing={isProcessing}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -569,7 +596,7 @@ function MisinformationContainmentApp() {
         </div>
       )}
 
-      {/* Left Sidebar Navigation matching Reference Image 2 */}
+      {/* Draggable / Hideable Left Sidebar Navigation */}
       <SidebarNav
         activePage={activePage}
         setPage={setActivePage}
@@ -578,26 +605,29 @@ function MisinformationContainmentApp() {
         evidenceCount={evidenceStore.count}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        sidebarHidden={sidebarHidden}
+        onSetSidebarHidden={handleSetSidebarHidden}
       />
 
-      {/* Right Operator Workspace Pane */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      {/* Right Operator Workspace Pane — resizes/expands smoothly when sidebar changes */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-150">
         <TopSearchHeader
+          activePage={activePage}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          pendingReviewCount={
-            incidents.filter((c) => !c.humanReview || c.humanReview.status === 'pending').length
-          }
+          claimsCount={incidents.length}
           isSyncing={isProcessing}
           pullStatus={pullProgress}
           onPullLive={handlePullLiveSignals}
           onOpenPage={setActivePage}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           onOpenIngestModal={() => setIsIngestModalOpen(true)}
+          sidebarHidden={sidebarHidden}
+          onShowSidebar={() => handleSetSidebarHidden(false)}
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-7 py-6 relative">
+        <main className="flex-1 w-full max-w-[1680px] mx-auto px-4 sm:px-7 py-6 relative">
           {backendOnline === false && (
             <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-xs sm:text-sm text-rose-200">
               <span className="font-semibold">{t('common.backendOffline')}</span>{' '}
@@ -609,93 +639,108 @@ function MisinformationContainmentApp() {
             </div>
           )}
 
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activePage}
-              {...pageTransition}
-              className="w-full"
-            >
-              {activePage === 'dashboard' && (
-                <DashboardPage
-                  incidents={incidents}
-                  currentIncident={currentIncident}
-                  metrics={metrics}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  setPage={setActivePage}
-                  searchQuery={searchQuery}
-                />
-              )}
+          <Suspense
+            fallback={
+              <div className="py-12 text-center text-xs font-mono-code text-[var(--text-muted)]">
+                Loading view…
+              </div>
+            }
+          >
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activePage}
+                {...pageTransition}
+                className="w-full"
+              >
+                {activePage === 'dashboard' && (
+                  <DashboardPage
+                    incidents={incidents}
+                    currentIncident={currentIncident}
+                    metrics={metrics}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    setPage={setActivePage}
+                    searchQuery={searchQuery}
+                  />
+                )}
 
-              {activePage === 'live_claims' && (
-                <LiveClaimsPage
-                  incidents={incidents}
-                  currentIncident={currentIncident}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  setPage={setActivePage}
-                  searchQuery={searchQuery}
-                />
-              )}
+                {activePage === 'live_claims' && (
+                  <LiveClaimsPage
+                    incidents={incidents}
+                    currentIncident={currentIncident}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    setPage={setActivePage}
+                    searchQuery={searchQuery}
+                  />
+                )}
 
-              {activePage === 'investigation' && (
-                <InvestigationPage
-                  currentIncident={currentIncident}
-                  incidents={incidents}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  setPage={setActivePage}
-                />
-              )}
+                {activePage === 'investigation' && (
+                  <InvestigationPage
+                    currentIncident={currentIncident}
+                    incidents={incidents}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    setPage={setActivePage}
+                  />
+                )}
 
-              {activePage === 'spread_intelligence' && (
-                <SpreadIntelligencePage
-                  currentIncident={currentIncident}
-                  incidents={incidents}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  setPage={setActivePage}
-                />
-              )}
+                {activePage === 'spread_intelligence' && (
+                  <SpreadIntelligencePage
+                    currentIncident={currentIncident}
+                    incidents={incidents}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    setPage={setActivePage}
+                  />
+                )}
 
-              {activePage === 'evidence_review' && (
-                <EvidenceReviewPage
-                  evidenceStore={evidenceStore}
-                  handleAddEvidence={handleAddEvidence}
-                  onEvidenceChanged={() => {
-                    refreshEvidence();
-                    refreshClaims(true);
-                  }}
-                  onRefreshClaimEvidence={handleRefreshClaimEvidence}
-                  incidents={incidents}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  setPage={setActivePage}
-                  handleReviewDecision={handleReviewDecision}
-                />
-              )}
+                {activePage === 'evidence_review' && (
+                  <EvidenceReviewPage
+                    evidenceStore={evidenceStore}
+                    handleAddEvidence={handleAddEvidence}
+                    onEvidenceChanged={() => {
+                      refreshEvidence();
+                      refreshClaims(true);
+                    }}
+                    onRefreshClaimEvidence={handleRefreshClaimEvidence}
+                    incidents={incidents}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    setPage={setActivePage}
+                    handleReviewDecision={handleReviewDecision}
+                  />
+                )}
 
-              {activePage === 'counter_narrative' && (
-                <CounterNarrativePage
-                  currentIncident={currentIncident}
-                  incidents={incidents}
-                  setCurrentIncidentId={setCurrentIncidentId}
-                  handleReviewDecision={handleReviewDecision}
-                  onRefreshClaimEvidence={handleRefreshClaimEvidence}
-                  setPage={setActivePage}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+                {activePage === 'counter_narrative' && (
+                  <CounterNarrativePage
+                    currentIncident={currentIncident}
+                    incidents={incidents}
+                    setCurrentIncidentId={setCurrentIncidentId}
+                    handleReviewDecision={handleReviewDecision}
+                    onRefreshClaimEvidence={handleRefreshClaimEvidence}
+                    setPage={setActivePage}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
         </main>
       </div>
 
       {/* Ingest Custom Claim Modal */}
-      <IngestModal
-        isOpen={isIngestModalOpen}
-        onClose={() => setIsIngestModalOpen(false)}
-        onSubmitClaim={handleSubmitClaim}
-        isProcessing={isProcessing}
-      />
+      <Suspense fallback={null}>
+        <IngestModal
+          isOpen={isIngestModalOpen}
+          onClose={() => setIsIngestModalOpen(false)}
+          onSubmitClaim={handleSubmitClaim}
+          isProcessing={isProcessing}
+        />
+      </Suspense>
     </div>
   );
 }
 
 export default function App() {
-  return <MisinformationContainmentApp />;
+  return (
+    <>
+      <MisinformationContainmentApp />
+      <GlobalVoiceAssistant />
+    </>
+  );
 }

@@ -37,7 +37,7 @@ from storage.vector_store import (
 from ingestion import evidence_fetcher
 from ingestion.link_probe import probe_link, to_iso
 from language import detect_language
-from translate import translate_text, translate_fields, LANGUAGE_NAMES
+from translate import translate_text, translate_fields, translate_batch, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
 from pull_job import PullJob, PullError
@@ -47,6 +47,7 @@ import time
 import os
 import threading
 from contextlib import asynccontextmanager
+from voice.routes import router as voice_router
 
 # Below this many documents the RAG store counts as empty and is re-seeded.
 SEED_MIN_DOCS = 10
@@ -140,6 +141,9 @@ app.add_middleware(
 )
 
 # ─── Health Check ────────────────────────────────────────────
+app.include_router(voice_router)
+
+
 @app.get("/health")
 def health_check():
     return {
@@ -858,13 +862,7 @@ def get_claim_review(claim_id: str):
 def translate_payload(payload: dict):
     """
     Translate agent output for display.
-
-    Body: {"target": "hi" | "mr" | "en", "fields": {"name": "text", ...}}
-
-    The analysis itself is always produced and verified in English, because the
-    evidence corpus grounding it is English. This endpoint renders that verified
-    analysis for a Hindi or Marathi reader; the UI labels the result as a
-    machine translation so it is not mistaken for the verified original.
+    Body: {"target": "en" | "hi" | "mr" | "te" | ..., "fields": {"name": "text", ...}}
     """
     target = str(payload.get("target") or "en")
     if target not in LANGUAGE_NAMES:
@@ -877,7 +875,25 @@ def translate_payload(payload: dict):
     return {
         "target": target,
         "fields": translate_fields(fields, target),
-        "translated": target != "en",
+        "translated": True,
+    }
+
+
+@app.post("/api/translate/batch")
+def translate_batch_payload(payload: dict):
+    """
+    Batch-translate an array of UI strings, claims, or non-English news snippets
+    into the selected language (including translating non-English news into 'en').
+    """
+    target = str(payload.get("target") or "en")
+    texts = payload.get("texts") or []
+    if target not in LANGUAGE_NAMES or not isinstance(texts, list):
+        return {"target": target, "translations": list(texts) if isinstance(texts, list) else []}
+
+    safe_texts = [str(x)[:1500] if x is not None else "" for x in texts[:120]]
+    return {
+        "target": target,
+        "translations": translate_batch(safe_texts, target),
     }
 
 

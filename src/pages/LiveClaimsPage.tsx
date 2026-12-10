@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -42,6 +42,33 @@ function relativeTimeLabel(tsRaw?: string): string {
   return new Date(ts).toLocaleDateString();
 }
 
+// Session state so returning via the Investigation back arrow resumes exact scroll & filters
+let savedLiveClaimsSnapshot: {
+  scrollY: number;
+  claimId: string;
+  filters: ClaimFilters;
+  sort: SortKey;
+  restorePending: boolean;
+} | null = null;
+
+export function markLiveClaimsScrollRestore(claimId?: string): void {
+  if (savedLiveClaimsSnapshot) {
+    if (claimId && savedLiveClaimsSnapshot.claimId !== claimId) {
+      savedLiveClaimsSnapshot.claimId = claimId;
+      savedLiveClaimsSnapshot.scrollY = 0;
+    }
+    savedLiveClaimsSnapshot.restorePending = true;
+  } else if (claimId) {
+    savedLiveClaimsSnapshot = {
+      scrollY: 0,
+      claimId,
+      filters: NO_FILTERS,
+      sort: 'recent',
+      restorePending: true,
+    };
+  }
+}
+
 export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
   incidents,
   currentIncident,
@@ -49,9 +76,13 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
   setPage,
   searchQuery = '',
 }) => {
-  const { td } = useLanguage();
-  const [filters, setFilters] = useState<ClaimFilters>(NO_FILTERS);
-  const [sort, setSort] = useState<SortKey>('recent');
+  const { td, tr } = useLanguage();
+  const [filters, setFilters] = useState<ClaimFilters>(
+    () => (savedLiveClaimsSnapshot?.restorePending ? savedLiveClaimsSnapshot.filters : NO_FILTERS),
+  );
+  const [sort, setSort] = useState<SortKey>(
+    () => (savedLiveClaimsSnapshot?.restorePending ? savedLiveClaimsSnapshot.sort : 'recent'),
+  );
   const setFilter = <K extends keyof ClaimFilters>(key: K, value: ClaimFilters[K]) =>
     setFilters((f) => ({ ...f, [key]: value }));
 
@@ -62,6 +93,67 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
     () => sortClaims(applyFilters(incidents, active), sort),
     [incidents, active, sort],
   );
+
+  useEffect(() => {
+    const snap = savedLiveClaimsSnapshot;
+    if (!snap?.restorePending) return;
+    const { scrollY, claimId } = snap;
+    let settledTimer: number | null = null;
+
+    const performRestore = () => {
+      const el = claimId
+        ? (document.querySelector(`[data-claim-id="${CSS.escape(claimId)}"]`) as HTMLElement | null)
+        : null;
+
+      if (scrollY > 0 && el) {
+        window.scrollTo({ top: scrollY, behavior: 'instant' as ScrollBehavior });
+        const rect = el.getBoundingClientRect();
+        // Verify the inspected card is actually visible below the 68px navbar; otherwise center it
+        if (rect.top < 68 || rect.bottom > window.innerHeight) {
+          const targetTop = Math.max(0, window.scrollY + rect.top - 110);
+          window.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+        }
+      } else if (el) {
+        const rect = el.getBoundingClientRect();
+        const targetTop = Math.max(0, window.scrollY + rect.top - 110);
+        window.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+      } else if (scrollY > 0) {
+        window.scrollTo({ top: scrollY, behavior: 'instant' as ScrollBehavior });
+      }
+    };
+
+    const raf = requestAnimationFrame(() => {
+      performRestore();
+      // Only consume restorePending once the post-transition restore runs (safe under React StrictMode)
+      settledTimer = window.setTimeout(() => {
+        performRestore();
+        if (savedLiveClaimsSnapshot) {
+          savedLiveClaimsSnapshot.restorePending = false;
+        }
+      }, 160);
+    });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      if (settledTimer !== null) {
+        window.clearTimeout(settledTimer);
+      }
+    };
+  }, [filtered.length]);
+
+  const openInvestigationForClaim = (claimId: string) => {
+    const currentScroll =
+      window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    savedLiveClaimsSnapshot = {
+      scrollY: currentScroll,
+      claimId,
+      filters,
+      sort,
+      restorePending: false,
+    };
+    setCurrentIncidentId(claimId);
+    setPage('investigation');
+  };
 
   // Each row's counts reflect every OTHER active filter and the search, so a number
   // always matches what you would see after clicking it.
@@ -95,9 +187,9 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
     <div className="space-y-5">
       {/* Page Title */}
       <div>
-        <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">Live Claims</h1>
+        <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">{tr('Live Claims')}</h1>
         <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-          Real-time detected claims from multiple sources
+          {tr('Real-time detected claims from multiple sources')}
         </p>
       </div>
 
@@ -105,30 +197,30 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
       <div className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-3">
           {field(
-            'Language',
+            tr('Language'),
             <select
               value={filters.language}
               onChange={(e) => setFilter('language', e.target.value as ClaimFilters['language'])}
               aria-label="Filter by language"
               className={selectClass(filters.language !== 'all')}
             >
-              <option value="all">All languages ({total(languageCounts)})</option>
-              {LANGUAGES.map((l) => (
+              <option value="all">{tr('All languages')} ({total(languageCounts)})</option>
+              {LANGUAGES.slice(0, 4).map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.label === l.native ? l.label : `${l.label} · ${l.native}`} ({count(languageCounts, l.code)})
+                  {tr(l.label)} ({count(languageCounts, l.code)})
                 </option>
               ))}
             </select>,
           )}
           {field(
-            'Domain',
+            tr('Domain'),
             <select
               value={filters.domain}
               onChange={(e) => setFilter('domain', e.target.value as ClaimFilters['domain'])}
               aria-label="Filter by domain"
               className={selectClass(filters.domain !== 'all')}
             >
-              <option value="all">All domains ({total(domainCounts)})</option>
+              <option value="all">{tr('All domains')} ({total(domainCounts)})</option>
               {DOMAIN_ORDER.filter((d) => presentDomains.has(d) || filters.domain === d).map((d) => (
                 <option key={d} value={d}>
                   {td(d)} ({count(domainCounts, d)})
@@ -137,39 +229,39 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
             </select>,
           )}
           {field(
-            'Severity',
+            tr('Severity'),
             <select
               value={filters.severity}
               onChange={(e) => setFilter('severity', e.target.value as ClaimFilters['severity'])}
               aria-label="Filter by severity"
               className={selectClass(filters.severity !== 'all')}
             >
-              <option value="all">All severities ({total(severityCounts)})</option>
+              <option value="all">{tr('All severities')} ({total(severityCounts)})</option>
               {SEVERITIES.map((sv) => (
                 <option key={sv} value={sv}>
-                  {sv.charAt(0).toUpperCase() + sv.slice(1)} ({count(severityCounts, sv)})
+                  {tr(sv.charAt(0).toUpperCase() + sv.slice(1))} ({count(severityCounts, sv)})
                 </option>
               ))}
             </select>,
           )}
           {field(
-            'Status',
+            tr('Status'),
             <select
               value={filters.review}
               onChange={(e) => setFilter('review', e.target.value as ClaimFilters['review'])}
               aria-label="Filter by status"
               className={selectClass(filters.review !== 'all')}
             >
-              <option value="all">All statuses ({total(reviewCounts)})</option>
+              <option value="all">{tr('All statuses')} ({total(reviewCounts)})</option>
               {REVIEW_STATUSES.map((r) => (
                 <option key={r} value={r}>
-                  {r} ({count(reviewCounts, r)})
+                  {tr(r)} ({count(reviewCounts, r)})
                 </option>
               ))}
             </select>,
           )}
           {field(
-            'Sort by',
+            tr('Sort by'),
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
@@ -177,7 +269,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
               className={selectClass(sort !== 'recent')}
             >
               {SORT_OPTIONS.map((o) => (
-                <option key={o.key} value={o.key}>{o.label}</option>
+                <option key={o.key} value={o.key}>{tr(o.label)}</option>
               ))}
             </select>,
           )}
@@ -185,7 +277,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs text-[var(--text-muted)]" aria-live="polite">
-            Showing <b className="text-[var(--page-fg)]">{filtered.length}</b> of {incidents.length} claims
+            {tr('Showing')} <b className="text-[var(--page-fg)]">{filtered.length}</b> / {incidents.length} {tr('claims')}
           </p>
           {filtering && (
             <button
@@ -193,7 +285,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
               onClick={clearAll}
               className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--page-fg)] hover:border-[#14E6B8]/55 cursor-pointer"
             >
-              Clear all filters
+              {tr('Clear all filters')}
             </button>
           )}
         </div>
@@ -204,8 +296,8 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
         <div className="premium-card p-10 text-center text-sm text-[var(--text-muted)] space-y-3">
           <p>
             {incidents.length === 0
-              ? 'No claims yet. Press Pull Live to fetch some.'
-              : 'No claims match your search or filters.'}
+              ? tr('No claims yet. Press Pull Live to fetch some.')
+              : tr('No claims match your search or filters.')}
           </p>
           {incidents.length > 0 && filtering && (
             <button
@@ -213,7 +305,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
               onClick={clearAll}
               className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--page-fg)] hover:border-[#14E6B8]/55 cursor-pointer"
             >
-              Clear all filters
+              {tr('Clear all filters')}
             </button>
           )}
         </div>
@@ -235,10 +327,8 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
             return (
               <div
                 key={claim.id}
-                onClick={() => {
-                  setCurrentIncidentId(claim.id);
-                  setPage('investigation');
-                }}
+                data-claim-id={claim.id}
+                onClick={() => openInvestigationForClaim(claim.id)}
                 className={`premium-card px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
                   isSelected ? 'border-[#14E6B8]/55' : ''
                 }`}
@@ -249,15 +339,15 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border capitalize shrink-0 ${sevBadge}`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                      {sev === 'critical' ? 'Critical' : sev}
+                      {tr(sev === 'critical' ? 'Critical' : sev)}
                     </span>
                     <span className="px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[10.5px] font-medium text-[var(--text-muted)]">
-                      {DOMAIN_LABELS[(claim.category || 'other') as ClaimDomain]}
+                      {td((claim.category || 'other') as ClaimDomain)}
                     </span>
                     <LanguageBadge incident={claim} />
 
                     <h3 className="text-[15.5px] font-semibold text-[var(--page-fg)] leading-snug">
-                      “{claim.claimText}”
+                      “{tr(claim.claimText)}”
                     </h3>
                   </div>
 
@@ -265,20 +355,20 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-[var(--text-muted)]">
                     <span>
-                      Source:{' '}
+                      {tr('Source')}:{' '}
                       <strong className="font-medium text-[var(--page-fg)]">
                         {claim.ingestion?.platform ?? 'Feed'}
                       </strong>
                     </span>
                     <span>
-                      Detected: <strong className="font-medium text-[var(--page-fg)]">{detected}</strong>
+                      {tr('Detected')}: <strong className="font-medium text-[var(--page-fg)]">{detected}</strong>
                     </span>
                     <span>
-                      Confidence:{' '}
+                      {tr('Confidence')}:{' '}
                       <strong className="font-mono-code font-medium text-[var(--page-fg)]">{confRatio}</strong>
                     </span>
                     <span>
-                      Status: <strong className="font-medium text-[var(--page-fg)]">{reviewLabel(claim)}</strong>
+                      {tr('Status')}: <strong className="font-medium text-[var(--page-fg)]">{tr(reviewLabel(claim))}</strong>
                     </span>
                   </div>
                 </div>
@@ -287,12 +377,11 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setCurrentIncidentId(claim.id);
-                    setPage('investigation');
+                    openInvestigationForClaim(claim.id);
                   }}
                   className="px-4 py-2 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/55 text-xs font-semibold text-[var(--page-fg)] transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0"
                 >
-                  <span>View</span>
+                  <span>{tr('View')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

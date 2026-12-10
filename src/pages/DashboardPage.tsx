@@ -4,6 +4,7 @@ import { IncidentClaim, MainAppPage, SystemMetrics } from '../types';
 import { CountUp } from '../components/ui/CountUp';
 import { severityOf } from '../lib/ui';
 import { LanguageBadge } from '../components/LanguageBadge';
+import { useLanguage } from '../context/LanguageContext';
 
 interface DashboardPageProps {
   incidents: IncidentClaim[];
@@ -25,8 +26,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   setPage,
   searchQuery = '',
 }) => {
+  const { tr } = useLanguage();
   const [range, setRange] = useState<TimeRange>('7d');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [isDraggingPoint, setIsDraggingPoint] = useState(false);
 
   const filteredIncidents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -170,20 +174,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const lowLen = donutTotal > 0 ? (severityCounts.low / donutTotal) * circ : 0;
 
   const yTicks = [0, Math.round(maxVal * 0.25), Math.round(maxVal * 0.5), Math.round(maxVal * 0.75), maxVal];
-  const activePoint =
+  const activeIdx =
     hoveredIdx !== null
-      ? points[hoveredIdx]
+      ? hoveredIdx
+      : selectedIdx !== null && selectedIdx < points.length
+      ? selectedIdx
       : points.length > 0
-      ? points[points.length - 1]
-      : null;
+      ? points.length - 1
+      : 0;
+  const activePoint = points.length > 0 ? points[activeIdx] : null;
+
+  const snapIdxFromPointer = (clientX: number, svgEl: SVGSVGElement): number => {
+    const rect = svgEl.getBoundingClientRect();
+    if (!rect.width || points.length <= 1) return 0;
+    const svgX = ((clientX - rect.left) / rect.width) * chartW;
+    const clampedPlotX = Math.max(0, Math.min(plotW, svgX - padL));
+    return Math.max(
+      0,
+      Math.min(points.length - 1, Math.round((clampedPlotX / plotW) * (points.length - 1))),
+    );
+  };
 
   return (
     <div className="space-y-6">
       {/* Page Title */}
       <div>
-        <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">Dashboard</h1>
+        <h1 className="text-[26px] font-bold tracking-tight text-[var(--page-fg)]">{tr('Dashboard')}</h1>
         <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-          Real-time overview of misinformation activity
+          {tr('Real-time overview of misinformation activity')}
         </p>
       </div>
 
@@ -197,9 +215,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="text-[30px] font-bold tracking-tight text-[var(--page-fg)] leading-none tabular-nums">
             <CountUp value={totalClaims} />
           </div>
-          <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">Total Claims</div>
+          <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">{tr('Total Claims')}</div>
           <div className="text-[12px] font-medium text-[#14E6B8] mt-1">
-            {metrics.indexedFactCheckCount} indexed fact-checks
+            {metrics.indexedFactCheckCount} {tr('indexed fact-checks')}
           </div>
         </button>
 
@@ -212,12 +230,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <CountUp value={flaggedHigh} />
           </div>
           <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">
-            Flagged (High)
+            {tr('Flagged (High)')}
           </div>
           <div className="text-[12px] font-medium text-rose-400 mt-1">
             {totalClaims > 0
-              ? `${Math.round((flaggedHigh / totalClaims) * 100)}% of active signals`
-              : 'No high-risk signals'}
+              ? `${Math.round((flaggedHigh / totalClaims) * 100)}% ${tr('of active signals')}`
+              : tr('No high-risk signals')}
           </div>
         </button>
 
@@ -229,9 +247,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="text-[30px] font-bold tracking-tight text-[var(--page-fg)] leading-none tabular-nums">
             <CountUp value={underReview} />
           </div>
-          <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">Under Review</div>
+          <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">{tr('Under Review')}</div>
           <div className="text-[12px] font-medium text-amber-400 mt-1">
-            Awaiting operator gate
+            {tr('Awaiting operator gate')}
           </div>
         </button>
 
@@ -244,10 +262,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <CountUp value={correctionsPublished} />
           </div>
           <div className="text-[13px] font-medium text-[var(--text-muted)] mt-2.5">
-            Corrections Published
+            {tr('Corrections Published')}
           </div>
           <div className="text-[12px] font-medium text-[#14E6B8] mt-1">
-            Evidence-grounded outputs
+            {tr('Evidence-grounded outputs')}
           </div>
         </button>
       </div>
@@ -259,29 +277,62 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <h2 className="text-[15.5px] font-semibold text-[var(--page-fg)]">
               {range === '24h'
-                ? 'Claim Trend (Last 24 Hours)'
+                ? tr('Claim Trend (Last 24 Hours)')
                 : range === '7d'
-                ? 'Claim Trend (Last 7 Days)'
-                : 'Claim Trend (Last 30 Days)'}
+                ? tr('Claim Trend (Last 7 Days)')
+                : tr('Claim Trend (Last 30 Days)')}
             </h2>
 
             <div className="relative">
               <select
                 value={range}
-                onChange={(e) => setRange(e.target.value as TimeRange)}
+                onChange={(e) => {
+                  setRange(e.target.value as TimeRange);
+                  setSelectedIdx(null);
+                  setHoveredIdx(null);
+                }}
                 aria-label="Trend timeframe"
                 className="appearance-none pl-3 pr-8 py-1.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--page-fg)] focus:outline-none focus:border-[#14E6B8]/50 cursor-pointer"
               >
-                <option value="24h">Last 24 Hours</option>
-                <option value="7d">Last 7 Days</option>
-                <option value="30d">Last 30 Days</option>
+                <option value="24h">{tr('Last 24 Hours')}</option>
+                <option value="7d">{tr('Last 7 Days')}</option>
+                <option value="30d">{tr('Last 30 Days')}</option>
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 
-          <div className="relative w-full">
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-[220px] overflow-visible">
+          <div className="relative w-full tl-chart-surface">
+            <svg
+              viewBox={`0 0 ${chartW} ${chartH}`}
+              className="w-full h-[220px] overflow-visible touch-none select-none cursor-crosshair"
+              onPointerDown={(e) => {
+                const idx = snapIdxFromPointer(e.clientX, e.currentTarget);
+                setIsDraggingPoint(true);
+                setSelectedIdx(idx);
+                setHoveredIdx(idx);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
+              }}
+              onPointerMove={(e) => {
+                const idx = snapIdxFromPointer(e.clientX, e.currentTarget);
+                setHoveredIdx(idx);
+                if (isDraggingPoint) {
+                  setSelectedIdx(idx);
+                }
+              }}
+              onPointerUp={(e) => {
+                setIsDraggingPoint(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {}
+              }}
+              onPointerLeave={() => {
+                setIsDraggingPoint(false);
+                setHoveredIdx(null);
+              }}
+            >
               <defs>
                 <linearGradient id="dashTrendArea" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#14E6B8" stopOpacity="0.34" />
@@ -330,29 +381,42 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
               {/* Vertices + X Labels */}
               {points.map((pt, idx) => {
-                const isSelected = activePoint?.label === pt.label && (hoveredIdx === idx || (hoveredIdx === null && idx === points.length - 1));
+                const isSelected = activePoint !== null && activeIdx === idx;
                 return (
                   <g
                     key={idx}
-                    onMouseEnter={() => setHoveredIdx(idx)}
-                    onMouseLeave={() => setHoveredIdx(null)}
+                    onClick={() => setSelectedIdx(idx)}
                     className="cursor-pointer"
                   >
                     {isSelected && (
-                      <line
-                        x1={pt.x}
-                        y1={padT}
-                        x2={pt.x}
-                        y2={padT + plotH}
-                        stroke="rgba(20,230,184,0.35)"
-                        strokeDasharray="3 3"
-                      />
+                      <>
+                        <line
+                          x1={pt.x}
+                          y1={padT}
+                          x2={pt.x}
+                          y2={padT + plotH}
+                          stroke="rgba(20,230,184,0.4)"
+                          strokeDasharray="3 3"
+                        />
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={10}
+                          fill="rgba(20,230,184,0.16)"
+                        />
+                      </>
                     )}
                     <circle
                       cx={pt.x}
                       cy={pt.y}
-                      r={isSelected ? 5.5 : 4}
-                      fill="#F0F6FA"
+                      r={14}
+                      fill="transparent"
+                    />
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isSelected ? 5.5 : 3.8}
+                      fill={isSelected ? '#14E6B8' : '#F0F6FA'}
                       stroke="#14E6B8"
                       strokeWidth="2.5"
                     />
@@ -360,7 +424,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       x={pt.x}
                       y={chartH - 8}
                       textAnchor="middle"
-                      fill="#8CA4B5"
+                      fill={isSelected ? '#14E6B8' : '#8CA4B5'}
+                      fontWeight={isSelected ? '700' : '400'}
                       fontSize="10.5"
                     >
                       {pt.label}
@@ -373,39 +438,69 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {activePoint && (
                 <g
                   transform={`translate(${Math.min(
-                    chartW - 110,
-                    Math.max(padL, activePoint.x - 45),
+                    chartW - 116,
+                    Math.max(padL, activePoint.x - 48),
                   )}, ${Math.max(4, activePoint.y - 46)})`}
                   className="pointer-events-none"
                 >
                   <rect
-                    width="92"
+                    width="104"
                     height="36"
                     rx="7"
                     fill="#0C1E2A"
-                    stroke="rgba(20,230,184,0.45)"
+                    stroke="rgba(20,230,184,0.5)"
                   />
                   <text x="10" y="15" fill="#8CA4B5" fontSize="9.5">
                     {activePoint.label} ({activePoint.fullLabel})
                   </text>
                   <text x="10" y="29" fill="#F0F6FA" fontSize="11" fontWeight="600">
-                    {activePoint.count} Claims
+                    {activePoint.count} {tr('Claims')}
                   </text>
                 </g>
               )}
             </svg>
+
+            {/* Adjustable Day/Point Scrubber */}
+            {points.length > 1 && activePoint && (
+              <div className="mt-2 pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
+                <span className="text-[11px] font-medium text-[var(--text-muted)] shrink-0">
+                  {tr('Adjust point')}:
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={points.length - 1}
+                  step={1}
+                  value={activeIdx}
+                  onChange={(e) => {
+                    const nextIdx = Number(e.target.value);
+                    setSelectedIdx(nextIdx);
+                    setHoveredIdx(null);
+                  }}
+                  aria-label="Select trend day point"
+                  className="flex-1 min-w-[120px] h-1.5 rounded-lg appearance-none bg-[var(--bg-sunken)] accent-[#14E6B8] cursor-pointer"
+                />
+                <span className="text-[11.5px] font-mono-code font-semibold text-[#14E6B8] shrink-0 sm:min-w-[125px] text-right">
+                  {activePoint.fullLabel}: {activePoint.count}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Right: Claim Severity Distribution Donut */}
         <div className="lg:col-span-5 premium-card p-5 flex flex-col justify-between">
           <h2 className="text-[15.5px] font-semibold text-[var(--page-fg)]">
-            Claim Severity Distribution
+            {tr('Claim Severity Distribution')}
           </h2>
 
-          <div className="flex flex-col sm:flex-row items-center justify-around gap-6 my-auto py-4">
+          <div className="flex flex-col sm:flex-row items-center justify-around gap-6 my-auto py-4 tl-chart-surface">
             <div className="relative w-44 h-44 flex items-center justify-center shrink-0">
-              <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
+              <svg
+                viewBox="0 0 160 160"
+                className="w-full h-full block"
+                style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }}
+              >
                 <circle
                   cx="80"
                   cy="80"
@@ -453,7 +548,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="text-[26px] font-bold tracking-tight text-[var(--page-fg)] leading-none tabular-nums">
                   {totalClaims}
                 </div>
-                <div className="text-[12px] text-[var(--text-muted)] mt-1">Claims</div>
+                <div className="text-[12px] text-[var(--text-muted)] mt-1">{tr('Claims')}</div>
               </div>
             </div>
 
@@ -461,7 +556,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="flex items-center gap-2.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444] shrink-0" />
                 <span className="text-[var(--page-fg)] font-medium">
-                  High ({severityCounts.highPct}%)
+                  {tr('High')} ({severityCounts.highPct}%)
                 </span>
                 <span className="text-xs font-mono-code text-[var(--text-muted)]">
                   · {severityCounts.high}
@@ -470,7 +565,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="flex items-center gap-2.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
                 <span className="text-[var(--page-fg)] font-medium">
-                  Medium ({severityCounts.mediumPct}%)
+                  {tr('Medium')} ({severityCounts.mediumPct}%)
                 </span>
                 <span className="text-xs font-mono-code text-[var(--text-muted)]">
                   · {severityCounts.medium}
@@ -479,7 +574,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="flex items-center gap-2.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#14E6B8] shrink-0" />
                 <span className="text-[var(--page-fg)] font-medium">
-                  Low ({severityCounts.lowPct}%)
+                  {tr('Low')} ({severityCounts.lowPct}%)
                 </span>
                 <span className="text-xs font-mono-code text-[var(--text-muted)]">
                   · {severityCounts.low}
@@ -493,13 +588,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* Bottom Compact Recent Signals Table */}
       <div className="premium-card p-5">
         <div className="flex items-center justify-between mb-3.5">
-          <h2 className="text-[15px] font-semibold text-[var(--page-fg)]">Recent Live Claims</h2>
+          <h2 className="text-[15px] font-semibold text-[var(--page-fg)]">{tr('Recent Live Claims')}</h2>
           <button
             type="button"
             onClick={() => setPage('live_claims')}
             className="text-xs font-medium text-[#14E6B8] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <span>View all ({filteredIncidents.length})</span>
+            <span>{tr('View all')} ({filteredIncidents.length})</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -507,8 +602,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {filteredIncidents.length === 0 ? (
           <div className="py-8 text-center text-sm text-[var(--text-muted)]">
             {searchQuery
-              ? `No claims matching “${searchQuery}”.`
-              : 'No claims ingested yet. Click “Pull live” or “Inject” in the left rail to start.'}
+              ? `${tr('No claims matching')} “${searchQuery}”.`
+              : tr('No claims ingested yet. Click Pull Live or Submit Claim to start.')}
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
@@ -530,11 +625,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 capitalize ${badgeColor}`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                      {sev}
+                      {tr(sev)}
                     </span>
                     <LanguageBadge incident={claim} />
                     <span className="text-[13.5px] text-[var(--page-fg)] font-medium truncate">
-                      “{claim.claimText}”
+                      “{tr(claim.claimText)}”
                     </span>
                   </div>
                   <div className="flex items-center gap-4 shrink-0 text-xs text-[var(--text-muted)]">
@@ -550,7 +645,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[#14E6B8]/50 text-xs font-medium text-[var(--page-fg)] inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <span>View</span>
+                      <span>{tr('View')}</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>

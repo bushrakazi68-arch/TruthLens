@@ -20,6 +20,7 @@
   --bg-surface: #091720;
   --bg-sunken: #061118;
   --bg-sidebar: #071219;
+  --bg-navbar: #1C2B33;
   --text-primary: #F0F6FA;
   --text-muted: #8CA4B5;
   --border-subtle: rgba(125, 211, 252, 0.13);
@@ -37,6 +38,7 @@ html.light {
   --bg-surface: #FFFFFF;
   --bg-sunken: #EBF1F6;
   --bg-sidebar: #FFFFFF;
+  --bg-navbar: #DFE8EE;
   --text-primary: #0B1924;
   --text-muted: #52697A;
   --border-subtle: #D5E0E8;
@@ -121,15 +123,27 @@ html.light .operator-shell .glass-panel {
   box-shadow: 0 12px 30px -12px rgba(11, 25, 36, 0.10);
 }
 
+@keyframes tlCardSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .premium-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
-  transition: border-color 0.18s ease, background-color 0.2s ease;
-}
-
-.premium-card:hover {
-  border-color: rgba(20, 230, 184, 0.30);
+  animation: tlCardSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .kpi-card {
@@ -137,11 +151,52 @@ html.light .operator-shell .glass-panel {
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   padding: 1.15rem 1.3rem;
-  transition: border-color 0.18s ease, background-color 0.2s ease;
+  animation: tlCardSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 
-.kpi-card:hover {
-  border-color: var(--border-strong);
+.hero-glass-card,
+.glass-panel {
+  animation: tlCardSlideUp 0.46s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+/* Staggered card & chart entrance across grids and lists */
+.grid > .kpi-card:nth-child(1),
+.grid > .premium-card:nth-child(1),
+.space-y-3 > .premium-card:nth-child(1),
+.space-y-4 > .premium-card:nth-child(1) { animation-delay: 0ms; }
+.grid > .kpi-card:nth-child(2),
+.grid > .premium-card:nth-child(2),
+.space-y-3 > .premium-card:nth-child(2),
+.space-y-4 > .premium-card:nth-child(2) { animation-delay: 45ms; }
+.grid > .kpi-card:nth-child(3),
+.grid > .premium-card:nth-child(3),
+.space-y-3 > .premium-card:nth-child(3),
+.space-y-4 > .premium-card:nth-child(3) { animation-delay: 90ms; }
+.grid > .kpi-card:nth-child(4),
+.grid > .premium-card:nth-child(4),
+.space-y-3 > .premium-card:nth-child(4),
+.space-y-4 > .premium-card:nth-child(4) { animation-delay: 135ms; }
+.grid > .kpi-card:nth-child(5),
+.grid > .premium-card:nth-child(5),
+.space-y-3 > .premium-card:nth-child(5),
+.space-y-4 > .premium-card:nth-child(5) { animation-delay: 180ms; }
+.grid > .kpi-card:nth-child(n+6),
+.grid > .premium-card:nth-child(n+6),
+.space-y-3 > .premium-card:nth-child(n+6),
+.space-y-4 > .premium-card:nth-child(n+6) { animation-delay: 225ms; }
+
+/* Smooth chart opacity reveal without overriding SVG coordinate transforms */
+.tl-chart-surface {
+  animation: tlCardSlideUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
 }
 
 .filter-chip {
@@ -157,7 +212,12 @@ html.light .operator-shell .glass-panel {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .filter-chip:hover {
@@ -170,4 +230,68 @@ html.light .operator-shell .glass-panel {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   font-weight: 600;
+}
+
+/* Smooth pop cursor hover animations on cards, buttons, and charts before click */
+@media (hover: hover) {
+  .kpi-card:hover,
+  .hero-glass-card:hover {
+    transform: translateY(-4px) scale(1.028);
+    border-color: var(--border-strong);
+    box-shadow: 0 16px 32px -12px rgba(20, 230, 184, 0.22), 0 6px 14px -4px rgba(0, 0, 0, 0.35);
+  }
+
+  .premium-card:hover {
+    transform: translateY(-3px) scale(1.008);
+    border-color: rgba(20, 230, 184, 0.34);
+    box-shadow: 0 14px 30px -12px rgba(20, 230, 184, 0.16), 0 4px 12px -4px rgba(0, 0, 0, 0.3);
+  }
+
+  .filter-chip:hover {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 6px 16px -6px rgba(20, 230, 184, 0.24);
+  }
+
+  .operator-shell header button:not(:disabled),
+  .operator-shell main button:not(:disabled):not(.kpi-card):not(.premium-card),
+  .hero-atmosphere button:not(:disabled) {
+    transition:
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease;
+  }
+
+  .operator-shell header button:not(:disabled):hover,
+  .operator-shell main button:not(:disabled):not(.kpi-card):not(.premium-card):hover,
+  .hero-atmosphere button:not(:disabled):hover {
+    transform: translateY(-2px) scale(1.024);
+    box-shadow: 0 8px 18px -8px rgba(20, 230, 184, 0.26);
+  }
+
+  .operator-shell aside nav button:not(:disabled):hover {
+    transform: translateX(3px) scale(1.012);
+  }
+
+  .operator-shell header button:not(:disabled):active,
+  .operator-shell main button:not(:disabled):active,
+  .hero-atmosphere button:not(:disabled):active,
+  .filter-chip:active,
+  .kpi-card:active {
+    transform: translateY(0) scale(0.982);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .premium-card,
+  .kpi-card,
+  .hero-glass-card,
+  .glass-panel,
+  .tl-chart-surface {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

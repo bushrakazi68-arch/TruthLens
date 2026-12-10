@@ -1,6 +1,15 @@
-import express from 'express';
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
 import path from 'path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { createServer as createViteServer } from 'vite';
+import {
+  handleCloseVoiceSession,
+  handleCreateVoiceToken,
+  handleVoiceHealth,
+  handleVoiceToolExecute,
+} from './server/voiceSession';
 import {
   IncidentClaim,
   NetworkEdge,
@@ -435,12 +444,96 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.set('etag', 'strong');
+  app.use(express.json({ limit: '1mb' }));
+
+  // Lightweight readiness probe for load balancers / autoscalers
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, uptime: Math.round(process.uptime()) });
+  });
+
+  // ── High-concurrency singleflight + short-TTL response cache (pre-gzipped) ─
+  interface CachedPayload {
+    jsonBytes: Buffer;
+    gzipBytes: Buffer;
+    etag: string;
+    expiresAt: number;
+  }
+  const READ_CACHE_TTL_MS = 5000;
+  const readCache = new Map<string, CachedPayload>();
+  const inflightFetches = new Map<string, Promise<CachedPayload>>();
+
+  const invalidateApiReadCache = () => {
+    readCache.clear();
+  };
+
+  async function getCoalescedJson(
+    key: string,
+    loader: () => Promise<unknown>,
+  ): Promise<CachedPayload> {
+    const now = Date.now();
+    const hit = readCache.get(key);
+    if (hit && hit.expiresAt > now) {
+      return hit;
+    }
+
+    const pending = inflightFetches.get(key);
+    if (pending) return pending;
+
+    const promise = (async () => {
+      const data = await loader();
+      const jsonBytes = Buffer.from(JSON.stringify(data), 'utf8');
+      const gzipBytes = zlib.gzipSync(jsonBytes, { level: 1 });
+      const etag = `"${crypto.createHash('sha1').update(jsonBytes).digest('base64url')}"`;
+      const entry: CachedPayload = {
+        jsonBytes,
+        gzipBytes,
+        etag,
+        expiresAt: Date.now() + READ_CACHE_TTL_MS,
+      };
+      readCache.set(key, entry);
+      return entry;
+    })().finally(() => {
+      inflightFetches.delete(key);
+    });
+
+    inflightFetches.set(key, promise);
+    return promise;
+  }
+
+  function sendCachedJson(req: Request, res: Response, entry: CachedPayload): void {
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('ETag', entry.etag);
+    res.setHeader('Cache-Control', 'public, max-age=3, stale-while-revalidate=10');
+
+    if (req.headers['if-none-match'] === entry.etag) {
+      res.status(304).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (acceptEnc.includes('gzip') && entry.jsonBytes.length >= 1024) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.send(entry.gzipBytes);
+      return;
+    }
+    res.send(entry.jsonBytes);
+  }
+
+  // ── Gemini Live Voice Intelligence routes (key stays server-side) ──
+  app.get('/api/voice/health', (req, res) => handleVoiceHealth(req, res, BACKEND_URL));
+  app.post('/api/voice/token', handleCreateVoiceToken);
+  app.post('/api/voice/tool', (req, res) => handleVoiceToolExecute(req, res, BACKEND_URL));
+  app.post('/api/voice/session/close', handleCloseVoiceSession);
 
   // ── Live ingestion-source status (proxied from FastAPI) ────
-  app.get('/api/sources', async (_req, res) => {
+  app.get('/api/sources', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/sources`));
+      const entry = await getCoalescedJson('sources', () => backendJson(`${BACKEND_URL}/api/sources`));
+      sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/sources →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -448,9 +541,10 @@ async function startServer() {
   });
 
   // ── RAG evidence store (real Chroma contents) ──────────────
-  app.get('/api/evidence', async (_req, res) => {
+  app.get('/api/evidence', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/evidence?limit=1000`));
+      const entry = await getCoalescedJson('evidence', () => backendJson(`${BACKEND_URL}/api/evidence?limit=1000`));
+      sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/evidence →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -469,7 +563,9 @@ async function startServer() {
       for (const key of ['url', 'publisher', 'domain'] as const) {
         if (req.body?.[key]) qs.set(key, String(req.body[key]));
       }
-      res.json(await backendJson(`${BACKEND_URL}/api/evidence?${qs.toString()}`, { method: 'POST' }));
+      const data = await backendJson(`${BACKEND_URL}/api/evidence?${qs.toString()}`, { method: 'POST' });
+      invalidateApiReadCache();
+      res.json(data);
     } catch (err) {
       console.error('POST /api/evidence →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -480,7 +576,9 @@ async function startServer() {
   app.post('/api/claims/:id/evidence/refresh', async (req, res) => {
     try {
       const id = encodeURIComponent(req.params.id);
-      res.json(await backendJson(`${BACKEND_URL}/api/claims/${id}/evidence/refresh`, { method: 'POST' }));
+      const data = await backendJson(`${BACKEND_URL}/api/claims/${id}/evidence/refresh`, { method: 'POST' });
+      invalidateApiReadCache();
+      res.json(data);
     } catch (err: any) {
       console.error('POST /api/claims/:id/evidence/refresh →', err);
       res.status(err?.status === 404 ? 404 : 502).json({ error: 'Could not refresh evidence', detail: String(err) });
@@ -490,7 +588,9 @@ async function startServer() {
   app.post('/api/evidence/refresh', async (req, res) => {
     try {
       const qs = req.body?.all_claims ? '?all_claims=true' : '';
-      res.json(await backendJson(`${BACKEND_URL}/api/evidence/refresh${qs}`, { method: 'POST' }));
+      const data = await backendJson(`${BACKEND_URL}/api/evidence/refresh${qs}`, { method: 'POST' });
+      invalidateApiReadCache();
+      res.json(data);
     } catch (err) {
       console.error('POST /api/evidence/refresh →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -507,23 +607,26 @@ async function startServer() {
   });
 
   // ── All processed claims (real Neo4j history) ──────────────
-  app.get('/api/claims', async (_req, res) => {
+  app.get('/api/claims', async (req, res) => {
     try {
-      const data = await backendJson(`${BACKEND_URL}/api/claims?limit=100`);
-      const claims: IncidentClaim[] = (data.claims || []).map(toIncident);
-      res.json({
-        claims,
-        metrics: {
-          activeIncidentsCount: claims.length,
-          avgPipelineLatencySeconds: 0,
-          containmentSuccessRate: 0,
-          gatedReviewQueueLength:
-            data.metrics?.gatedReviewQueueLength ??
-            claims.filter((c) => c.currentStage === 'hitl_gate').length,
-          indexedFactCheckCount: 0, // real count comes from /api/evidence
-          dispatchesTodayCount: data.metrics?.dispatchesTodayCount ?? 0,
-        },
+      const entry = await getCoalescedJson('claims', async () => {
+        const data = await backendJson(`${BACKEND_URL}/api/claims?limit=100`);
+        const claims: IncidentClaim[] = (data.claims || []).map(toIncident);
+        return {
+          claims,
+          metrics: {
+            activeIncidentsCount: claims.length,
+            avgPipelineLatencySeconds: 0,
+            containmentSuccessRate: 0,
+            gatedReviewQueueLength:
+              data.metrics?.gatedReviewQueueLength ??
+              claims.filter((c) => c.currentStage === 'hitl_gate').length,
+            indexedFactCheckCount: 0,
+            dispatchesTodayCount: data.metrics?.dispatchesTodayCount ?? 0,
+          },
+        };
       });
+      sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/claims →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
@@ -591,6 +694,7 @@ async function startServer() {
       // the next refresh.
       try {
         const stored = await backendJson(`${BACKEND_URL}/api/claims?limit=300`);
+        invalidateApiReadCache();
         const hit = (stored.claims || []).find((c: any) => c.id === data.claim_id);
         if (hit) {
           res.json({ success: true, incident: toIncident(hit), link: data.link ?? null });
@@ -599,6 +703,7 @@ async function startServer() {
       } catch {
         /* fall through to the inline record */
       }
+      invalidateApiReadCache();
       res.json({ success: true, incident: toIncident(record), link: data.link ?? null });
     } catch (err) {
       console.error('POST /api/pipeline/run →', err);
@@ -627,6 +732,7 @@ async function startServer() {
       const data = await backendJson(`${BACKEND_URL}/api/ingest/bulk${qs ? `?${qs}` : ''}`, {
         method: 'POST',
       });
+      invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/ingest/bulk →', err);
@@ -694,6 +800,7 @@ async function startServer() {
         `${BACKEND_URL}/api/claims/${encodeURIComponent(id)}/publish?channel=${encodeURIComponent(channel)}`,
         { method: 'POST' },
       );
+      invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/claims/:id/publish →', err);
@@ -714,6 +821,21 @@ async function startServer() {
       res.json(await r.json());
     } catch (err) {
       console.error('POST /api/translate →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
+  app.post('/api/translate/batch', async (req, res) => {
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/translate/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body || {}),
+      });
+      if (!r.ok) throw new Error(`Backend returned ${r.status}`);
+      res.json(await r.json());
+    } catch (err) {
+      console.error('POST /api/translate/batch →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
     }
   });
@@ -748,6 +870,7 @@ async function startServer() {
         `${BACKEND_URL}/api/claims/${encodeURIComponent(claimText)}/review?approved=${approved}`,
         { method: 'POST' },
       );
+      invalidateApiReadCache();
       res.json({ success: true, backend: data });
     } catch (err) {
       console.error('POST /api/claims/:id/review →', err);
@@ -770,6 +893,7 @@ async function startServer() {
         { method: 'POST' },
       );
       const data = await backendJson(`${BACKEND_URL}/api/claims?limit=300`);
+      invalidateApiReadCache();
       const hit = (data.claims || []).find((c: any) => c.id === id);
       res.json({
         success: true,
@@ -785,7 +909,7 @@ async function startServer() {
     }
   });
 
-  // Vite middleware in dev, static files in production
+  // Vite middleware in dev, immutable cached static assets in production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -794,15 +918,28 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        maxAge: '365d',
+        immutable: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`TruthLens adapter on http://localhost:${PORT}  →  FastAPI at ${BACKEND_URL}`);
   });
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 
 startServer();
