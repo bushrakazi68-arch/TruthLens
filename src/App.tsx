@@ -27,6 +27,13 @@ const IngestModal = lazy(() =>
   import('./components/IngestModal').then((m) => ({ default: m.IngestModal })),
 );
 import { describeTrace } from './lib/ingestLink';
+import {
+  loadPullChoice,
+  pullLanguagesParam,
+  savePullChoice,
+  type PullChoice,
+} from './lib/pullLanguages';
+import { LANGUAGES } from './i18n/translations';
 import { useLanguage } from './context/LanguageContext';
 import { 
   IncidentClaim, 
@@ -224,17 +231,38 @@ function MisinformationContainmentApp() {
     run_id: number;
   };
 
-  const PULL_LANGUAGE_NAMES: Record<string, string> = {
-    te: 'Telugu',
-    hi: 'Hindi',
-    en: 'English',
-    mr: 'Marathi',
+  const pullLanguageName = (code: string) => LANGUAGES.find((l) => l.code === code)?.label ?? code;
+
+  // Which languages Pull Live covers. Remembered between visits.
+  const [pullChoice, setPullChoice] = useState<PullChoice>(() =>
+    loadPullChoice(typeof window === 'undefined' ? null : window.localStorage),
+  );
+  const changePullChoice = (choice: PullChoice) => {
+    setPullChoice(choice);
+    savePullChoice(choice, window.localStorage);
   };
+  // The languages "auto" would cover next, shown as the dropdown's hint.
+  const [autoNext, setAutoNext] = useState<string[]>([]);
+  const refreshAutoNext = async () => {
+    try {
+      const r = await fetch('/api/ingest/languages');
+      if (!r.ok) return;
+      const data = await r.json();
+      if (Array.isArray(data.auto_next)) setAutoNext(data.auto_next.map(String));
+    } catch {
+      // only a hint: the dropdown works without it
+    }
+  };
+
+  useEffect(() => {
+    void refreshAutoNext();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** "Telugu 5, Hindi 3, English 5, Marathi 4" - what a finished pull produced. */
   const describePull = (s: PullStatus) =>
     Object.entries(s.by_language ?? {})
-      .map(([lang, v]) => `${PULL_LANGUAGE_NAMES[lang] ?? lang} ${v.kept}`)
+      .map(([lang, v]) => `${pullLanguageName(lang)} ${v.kept}`)
       .join(', ');
 
   // Reset on every mount: React StrictMode (development) mounts, unmounts and
@@ -334,12 +362,20 @@ function MisinformationContainmentApp() {
     if (isProcessing) return;
     setIsProcessing(true);
     setPullProgress('');
-    showToast('Starting a live pull from NewsAPI, YouTube and RSS...', 'info');
+    showToast(
+      pullChoice === 'auto'
+        ? 'Starting a live pull, rotating to the languages covered longest ago...'
+        : pullChoice === 'core'
+          ? 'Starting a live pull in Telugu, Hindi, English and Marathi...'
+          : `Starting a live pull in ${pullLanguageName(pullChoice)}...`,
+      'info',
+    );
     try {
       const response = await fetch('/api/ingest/bulk/background', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}), // the server chooses the batch size (PULL_MAX_TOTAL)
+        // The server chooses the batch size; `languages` says which languages it covers.
+        body: JSON.stringify({ languages: pullLanguagesParam(pullChoice) }),
       });
       if (!response.ok) throw new Error(`Pull start returned ${response.status}`);
       const started = await response.json();
@@ -356,6 +392,7 @@ function MisinformationContainmentApp() {
     } finally {
       setIsProcessing(false);
       setPullProgress('');
+      void refreshAutoNext(); // "auto" has moved on to the next languages
     }
   };
 
@@ -619,6 +656,9 @@ function MisinformationContainmentApp() {
           isSyncing={isProcessing}
           pullStatus={pullProgress}
           onPullLive={handlePullLiveSignals}
+          pullChoice={pullChoice}
+          onPullChoiceChange={changePullChoice}
+          autoNext={autoNext}
           onOpenPage={setActivePage}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           onOpenIngestModal={() => setIsIngestModalOpen(true)}

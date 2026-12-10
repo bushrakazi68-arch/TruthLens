@@ -3,9 +3,10 @@
  * label and describe them. No React in here so `npm run test:evidence` can test it.
  */
 import type { ClaimDomain } from '../types';
+import { isClaimLanguage, type ClaimLanguageCode } from './pullLanguages';
 
 export type EvidenceSourceType = 'live' | 'user' | 'seed';
-export type EvidenceLanguage = 'en' | 'hi' | 'mr' | 'te';
+export type EvidenceLanguage = ClaimLanguageCode;
 
 export interface EvidenceDoc {
   id: string;
@@ -58,7 +59,7 @@ export function sourceTypeOf(d: EvidenceDoc): EvidenceSourceType {
 }
 
 export function languageOf(d: EvidenceDoc): EvidenceLanguage {
-  return d.language === 'hi' || d.language === 'mr' || d.language === 'te' ? d.language : 'en';
+  return isClaimLanguage(d.language) ? d.language : 'en';
 }
 
 export const SOURCE_TYPE_LABEL: Record<EvidenceSourceType, string> = {

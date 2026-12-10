@@ -113,6 +113,29 @@ def add_claim_alias(claim: str, alias: str):
         )
 
 
+def claim_coverage_by_language() -> dict:
+    """
+    {language: {"last": epoch seconds of its newest claim, "count": claims stored}}.
+    The rotating pull uses it to cover the language seen longest ago next.
+    """
+    with driver.session() as session:
+        rows = session.run(
+            """
+            MATCH (c:Claim) WHERE c.language IS NOT NULL AND c.language <> ""
+            RETURN c.language AS lang, max(c.created_at) AS last, count(c) AS n
+            """
+        )
+        out = {}
+        for r in rows:
+            last = r["last"]
+            try:
+                stamp = last.to_native().timestamp() if last is not None else 0.0
+            except Exception:
+                stamp = 0.0
+            out[r["lang"]] = {"last": stamp, "count": r["n"]}
+        return out
+
+
 def list_claims(limit: int = 100):
     """
     Return every stored claim (newest first) with its persisted pipeline

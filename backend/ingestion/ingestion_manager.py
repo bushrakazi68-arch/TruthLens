@@ -4,7 +4,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from text_utils import normalize_text
-from language import detect_language
+from language import CORE_LANGUAGES, PULL_ORDER, detect_language
 
 from ingestion.news_ingestion import fetch_news_articles
 from ingestion.youtube_ingestion import fetch_youtube_videos
@@ -130,6 +130,23 @@ _SUSPICION_PHRASES_INDIC = [
     # Marathi
     "व्हायरल", "शेअर करा", "चमत्कारिक", "कटकारस्थान", "अफवा",
     "खळबळजनक", "धक्कादायक",
+    # Bengali
+    "ভাইরাল", "শেয়ার করুন", "ফরোয়ার্ড", "অলৌকিক", "ষড়যন্ত্র", "গুজব", "ভুয়া",
+    "সাবধান", "চাঞ্চল্যকর", "ফাঁস",
+    # Tamil
+    "வைரல்", "பகிருங்கள்", "அதிர்ச்சி", "புரளி", "வதந்தி", "போலி", "சதி",
+    "எச்சரிக்கை", "அற்புத",
+    # Kannada
+    "ವೈರಲ್", "ಶೇರ್ ಮಾಡಿ", "ವದಂತಿ", "ಷಡ್ಯಂತ್ರ", "ಎಚ್ಚರಿಕೆ", "ಆಘಾತಕಾರಿ", "ನಕಲಿ", "ಪವಾಡ",
+    # Malayalam
+    "വൈറൽ", "ഷെയർ ചെയ്യൂ", "വ്യാജ", "കിംവദന്തി", "ഗൂഢാലോചന", "മുന്നറിയിപ്പ്",
+    "ഞെട്ടിക്കുന്ന", "അത്ഭുത",
+    # Gujarati
+    "વાયરલ", "શેર કરો", "અફવા", "ફેક", "ષડયંત્ર", "ચેતવણી", "ચોંકાવનારો", "ચમત્કારિક",
+    # Punjabi
+    "ਵਾਇਰਲ", "ਸ਼ੇਅਰ ਕਰੋ", "ਅਫਵਾਹ", "ਫਰਜ਼ੀ", "ਸਾਜ਼ਿਸ਼", "ਚੇਤਾਵਨੀ", "ਹੈਰਾਨੀਜਨਕ",
+    # Urdu
+    "وائرل", "شیئر کریں", "افواہ", "جعلی", "سازش", "انتباہ", "معجزہ", "بریکنگ",
 ]
 
 
@@ -246,7 +263,7 @@ def _select_posts(ranked: list[dict], max_total: int) -> list[dict]:
 # So they are tried first. This only affects the ORDER posts are tried in; the
 # suspicion score itself (an input to the spread predictor) is left untouched.
 _FACT_CHECK_SOURCES = (
-    "vishvas", "newsmeter", "factly", "factcrescendo", "boom", "altnews", "alt news",
+    "vishvas", "newsmeter", "newschecker", "factly", "factcrescendo", "boom", "altnews", "alt news",
     "snopes", "politifact", "factcheck", "full fact",
 )
 FACT_CHECK_RANK_BONUS = 0.3
@@ -271,6 +288,7 @@ def _gather_posts(
     include_tiktok: bool = False,
     max_per_source: int = 20,
     rss_per_feed: int = 5,
+    languages=None,
 ) -> list[dict]:
     """
     Fetch from every enabled source, clean, tag with a language, score, and drop
@@ -284,8 +302,15 @@ def _gather_posts(
 
     The social sources (twitter/telegram/reddit) are off by default and
     only produce posts once their API key is set in backend/.env.
+
+    `languages` limits which RSS feeds are downloaded (default: the four core
+    languages). NewsAPI and YouTube only return English, so they are skipped
+    when English is not among the languages (saving their API quota too).
     """
 
+    langs = tuple(languages) if languages else CORE_LANGUAGES
+    if "en" not in langs:
+        include_news = include_youtube = False
     all_posts = []
 
     # Fetch from NewsAPI
@@ -309,7 +334,7 @@ def _gather_posts(
     # Fetch from RSS feeds
     if include_rss:
         try:
-            rss_posts = fetch_rss_articles(max_per_feed=rss_per_feed)
+            rss_posts = fetch_rss_articles(max_per_feed=rss_per_feed, languages=langs)
             all_posts.extend(rss_posts)
             print(f"[ok] RSS Feeds: {len(rss_posts)} posts fetched")
         except Exception as e:
@@ -441,8 +466,9 @@ def fetch_all_posts(
     return unique_posts
 
 
-# Languages a pull aims to cover, in the order they are worked through.
-PULL_LANGUAGES = ("te", "hi", "en", "mr")
+# Languages a pull can cover, in the order they are worked through. A single pull
+# covers only some of them (see main._choose_pull_languages) so its cost stays flat.
+PULL_LANGUAGES = PULL_ORDER
 
 
 def fetch_posts_by_language(
@@ -455,10 +481,12 @@ def fetch_posts_by_language(
     include_tiktok: bool = False,
     max_per_source: int = 20,
     rss_per_feed: int = 10,
+    languages=None,
 ) -> dict[str, list[dict]]:
     """
     Every unique, not-yet-analysed post, grouped by language and ranked by
-    suspicion inside each group. Nothing is capped here: the caller works down
+    suspicion inside each group. Only the feeds of `languages` are downloaded
+    (default: the four core languages). Nothing is capped here: the caller works down
     each list until it has the number of claims it wants, because a share of
     posts is always dropped by the detector as ordinary news.
 
@@ -470,9 +498,10 @@ def fetch_posts_by_language(
         include_rss=include_rss, include_twitter=include_twitter,
         include_telegram=include_telegram, include_reddit=include_reddit,
         include_tiktok=include_tiktok, max_per_source=max_per_source,
-        rss_per_feed=rss_per_feed,
+        rss_per_feed=rss_per_feed, languages=languages,
     )
-    pools = {lang: [p for p in posts if p.get("language") == lang] for lang in PULL_LANGUAGES}
+    wanted = [l for l in PULL_LANGUAGES if l in (tuple(languages) if languages else CORE_LANGUAGES)]
+    pools = {lang: [p for p in posts if p.get("language") == lang] for lang in wanted}
     print("Candidates per language: " + ", ".join(f"{k}={len(v)}" for k, v in pools.items()))
     return pools
 

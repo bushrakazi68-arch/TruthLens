@@ -312,7 +312,8 @@ class TestGather(unittest.TestCase):
         self.assertFalse(s["factcheck_api"]["configured"])
         with mock.patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": "k"}):
             self.assertTrue(ef.status()["factcheck_api"]["configured"])
-        self.assertEqual(set(s["rss_feeds"]), {"en", "hi", "mr", "te"})
+        self.assertEqual(set(s["rss_feeds"]),
+                         {"en", "hi", "mr", "te", "bn", "ta", "kn", "ml", "gu", "pa", "ur"})
 
 
 class TestVectorStoreMetadata(unittest.TestCase):

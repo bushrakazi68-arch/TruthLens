@@ -18,6 +18,7 @@ import {
   PipelineStage,
   Platform,
 } from './src/types';
+import { isClaimLanguage } from './src/lib/pullLanguages';
 
 /**
  * This server is a thin ADAPTER (backend-for-frontend) in front of the real
@@ -395,7 +396,7 @@ function toIncident(c: Record<string, any>): IncidentClaim {
       engagement: { reposts: 0, likes: 0, views: 0 }, // not tracked by the backend
       mediaType: 'text',
       mediaUrl: c.url || undefined,
-      language: ['en', 'hi', 'mr', 'te'].includes(c.language) ? c.language : undefined,
+      language: isClaimLanguage(c.language) ? c.language : undefined,
     },
     detector,
     origin,
@@ -755,6 +756,16 @@ async function startServer() {
       res.json(data);
     } catch (err) {
       console.error('POST /api/ingest/bulk/background →', err);
+      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+    }
+  });
+
+  // ── Languages a pull can cover, and which "auto" would cover next ─
+  app.get('/api/ingest/languages', async (_req, res) => {
+    try {
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/languages`));
+    } catch (err) {
+      console.error('GET /api/ingest/languages →', err);
       res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
     }
   });

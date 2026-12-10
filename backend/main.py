@@ -36,7 +36,9 @@ from storage.vector_store import (
 )
 from ingestion import evidence_fetcher
 from ingestion.link_probe import probe_link, to_iso
-from language import detect_language
+from language import (
+    CORE_LANGUAGES, LANGUAGE_NAMES as PULL_LANGUAGE_LABELS, PULL_ORDER, SUPPORTED, detect_language,
+)
 from translate import translate_text, translate_fields, translate_batch, LANGUAGE_NAMES
 from graph.neo4j_client import claim_usage_by_evidence, upsert_claim
 from datetime import datetime, timezone
@@ -535,6 +537,86 @@ PULL_MAX_TRIES_PER_LANGUAGE = int(os.getenv("PULL_MAX_TRIES_PER_LANGUAGE", "10")
 # Posts in a row the model could not judge (rate limit / outage) before the pull gives up.
 PULL_MAX_CONSECUTIVE_UNAVAILABLE = 3
 
+# ── Which languages a pull covers ────────────────────────────
+# Eleven languages are supported but one pull covers only a few, so its cost
+# (time, Groq quota, memory) stays what it was with four. The claims a pull aims
+# for are a fixed TOTAL split across the languages it covers, so a pull of one
+# language gets more claims in that language rather than costing less or more.
+#   "core"           the original four: Telugu, Hindi, English, Marathi (the default)
+#   "auto"           the PULL_GROUP_SIZE languages covered longest ago (rotation)
+#   "bn,ta" ...      exactly the languages named (at most PULL_MAX_LANGUAGES)
+PULL_GROUP_SIZE = int(os.getenv("PULL_GROUP_SIZE", "4"))
+PULL_MAX_LANGUAGES = int(os.getenv("PULL_MAX_LANGUAGES", "6"))
+# Claims a pull aims for in total. 0 = PULL_CLAIMS_PER_LANGUAGE x the four core languages.
+PULL_CLAIMS_TOTAL = int(os.getenv("PULL_CLAIMS_TOTAL", "0"))
+
+# When each language was last pulled, in this process. The newest stored claim is the
+# durable record of coverage; this covers a language that was pulled but yielded no
+# claim, so "auto" moves on instead of retrying it forever. A restart forgets it,
+# and then the stored claims alone decide.
+_last_attempt: dict[str, float] = {}
+
+
+def _language_coverage() -> dict:
+    try:
+        from graph.neo4j_client import claim_coverage_by_language
+        return claim_coverage_by_language()
+    except Exception as e:
+        print(f"[pull] language coverage unavailable: {type(e).__name__}: {str(e)[:120]}")
+        return {}
+
+
+def _rotation_order(coverage: dict | None = None) -> list[str]:
+    """Every pull language, the one covered longest ago (or never) first."""
+    cov = _language_coverage() if coverage is None else coverage
+
+    def key(lang: str):
+        last = max(cov.get(lang, {}).get("last", 0.0), _last_attempt.get(lang, 0.0))
+        return (last, PULL_ORDER.index(lang))
+
+    return sorted(PULL_ORDER, key=key)
+
+
+def _choose_pull_languages(spec: str = "") -> tuple[list[str], str]:
+    """
+    Turn a request's `languages` text into (language codes, mode).
+    Raises ValueError with a sentence fit to show the person.
+    """
+    spec = (spec or "").strip().lower()
+    if spec in ("", "core"):
+        return list(CORE_LANGUAGES), "core"
+    if spec == "auto":
+        return _rotation_order()[: max(1, PULL_GROUP_SIZE)], "auto"
+
+    chosen: list[str] = []
+    for part in spec.split(","):
+        code = part.strip()
+        if not code:
+            continue
+        if code not in SUPPORTED:
+            raise ValueError(
+                f"'{code}' is not a language a pull can cover. Use one or more of "
+                f"{', '.join(PULL_ORDER)}, or 'auto' or 'core'."
+            )
+        if code not in chosen:
+            chosen.append(code)
+    if not chosen:
+        raise ValueError("No language was chosen for the pull.")
+    if len(chosen) > PULL_MAX_LANGUAGES:
+        raise ValueError(
+            f"A pull covers at most {PULL_MAX_LANGUAGES} languages at a time; pick fewer, or use 'auto'."
+        )
+    chosen.sort(key=PULL_ORDER.index)
+    return chosen, "custom"
+
+
+def _claims_target_per_language(n_languages: int) -> int:
+    """The claims-per-language target that keeps a pull's TOTAL constant. 0 = fixed batch."""
+    if PULL_CLAIMS_PER_LANGUAGE <= 0:
+        return 0
+    total = PULL_CLAIMS_TOTAL or PULL_CLAIMS_PER_LANGUAGE * len(CORE_LANGUAGES)
+    return max(1, -(-total // max(1, n_languages)))
+
 
 def _database_ready() -> bool:
     """Fast check that Neo4j accepts connections (the pipeline needs it)."""
@@ -576,19 +658,21 @@ def _analyse_post(job: PullJob, post: dict, label: str):
     return result
 
 
-def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0) -> None:
+def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0,
+              languages=None, mode: str = "core") -> None:
     """The work of one pull: check DB, fetch + rank posts, run each through the agents."""
+    covering = {"languages": list(languages or CORE_LANGUAGES), "mode": mode}
     if not _seeding_idle.is_set():
-        job.set(phase="waiting for the evidence store to finish loading")
+        job.set(phase="waiting for the evidence store to finish loading", **covering)
         wait_for_seeding()
-    job.set(phase="checking the database")
+    job.set(phase="checking the database", **covering)
     if not _database_ready():
         raise PullError(
             "The graph database is unreachable. Check that the Neo4j instance is running."
         )
 
     if per_language > 0 and not max_total:
-        _run_pull_by_language(job, sources, per_language)
+        _run_pull_by_language(job, sources, per_language, languages)
         return
 
     job.set(phase="fetching and ranking posts")
@@ -604,10 +688,10 @@ def _run_pull(job: PullJob, sources: dict, max_total: int, per_language: int = 0
             job.bump("failed")
 
 
-def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> None:
+def _run_pull_by_language(job: PullJob, sources: dict, per_language: int, languages=None) -> None:
     """
-    Aim for `per_language` stored claims in each language (Telugu, Hindi,
-    English, Marathi).
+    Aim for `per_language` stored claims in each of `languages` (default: Telugu,
+    Hindi, English, Marathi).
 
     Posts are analysed best-first within each language, one language after
     another in turn, so every language fills at the same pace and the page shows
@@ -616,16 +700,24 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> Non
     language with too few usable posts simply ends with fewer claims; nothing is
     padded or invented.
     """
-    job.set(phase="fetching and ranking posts")
-    pools = fetch_posts_by_language(max_per_source=10, **sources)
+    wanted = list(languages or CORE_LANGUAGES)
+    now = time.time()
+    for lang in wanted:
+        _last_attempt[lang] = now
+    # A language with fewer usable posts is allowed more tries, so a one-language pull
+    # (which aims for the whole total) is not cut short by the per-language cap.
+    tries_cap = max(PULL_MAX_TRIES_PER_LANGUAGE, 3 * per_language)
 
-    langs = [lang for lang in PULL_LANGUAGES if pools.get(lang)]
+    job.set(phase="fetching and ranking posts")
+    pools = fetch_posts_by_language(max_per_source=10, languages=wanted, **sources)
+
+    langs = [lang for lang in wanted if pools.get(lang)]
     stats = {lang: {"kept": 0, "target": per_language, "tried": 0} for lang in langs}
     next_index = {lang: 0 for lang in langs}
     job.set(
         phase="analysing posts",
         target=per_language * len(langs),
-        selected=sum(min(len(pools[l]), PULL_MAX_TRIES_PER_LANGUAGE) for l in langs),
+        selected=sum(min(len(pools[l]), tries_cap) for l in langs),
         by_language={k: dict(v) for k, v in stats.items()},
     )
 
@@ -638,7 +730,7 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int) -> Non
             if (
                 st["kept"] >= per_language
                 or i >= len(pools[lang])
-                or st["tried"] >= PULL_MAX_TRIES_PER_LANGUAGE
+                or st["tried"] >= tries_cap
             ):
                 active.remove(lang)
                 continue
@@ -707,13 +799,17 @@ def ingest_bulk_background(
     include_tiktok: bool = False,
     max_total: int = 0,
     per_language: int = -1,
+    languages: str = "",
 ):
     """
     Start a live pull in the background and return immediately.
 
-    By default it collects PULL_CLAIMS_PER_LANGUAGE claims in each of Telugu,
-    Hindi, English and Marathi. Pass `max_total` to run a fixed batch of that
-    many posts instead, or `per_language` to change the per-language target.
+    `languages` says which languages to cover: "core" (the default: Telugu, Hindi,
+    English, Marathi), "auto" (the languages covered longest ago, so repeated pulls
+    rotate through all eleven), or a list such as "bn,ta". The pull aims for the same
+    total number of claims whichever it is, split across the languages it covers.
+    Pass `max_total` to run a fixed batch of that many posts instead, or
+    `per_language` to change the per-language target.
 
     Poll GET /api/ingest/status for progress. Only one pull runs at a time; a
     second request while one is running returns that run's status instead of
@@ -728,11 +824,34 @@ def ingest_bulk_background(
         include_reddit=include_reddit,
         include_tiktok=include_tiktok,
     )
-    target = PULL_CLAIMS_PER_LANGUAGE if per_language < 0 else per_language
+    try:
+        langs, mode = _choose_pull_languages(languages)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    target = _claims_target_per_language(len(langs)) if per_language < 0 else per_language
     started, snapshot = pull_job.start(
-        lambda job: _run_pull(job, sources, max_total, target)
+        lambda job: _run_pull(job, sources, max_total, target, langs, mode)
     )
     return {"started": started, "already_running": not started, "job": snapshot}
+
+
+@app.get("/api/ingest/languages")
+def ingest_languages():
+    """
+    The languages a pull can cover, how many claims each has stored, and which
+    ones "auto" would cover next. Powers the language choice beside Pull Live.
+    """
+    coverage = _language_coverage()
+    return {
+        "languages": [
+            {"code": c, "name": PULL_LANGUAGE_LABELS.get(c, c),
+             "core": c in CORE_LANGUAGES, "claims": coverage.get(c, {}).get("count", 0)}
+            for c in PULL_ORDER
+        ],
+        "auto_next": _rotation_order(coverage)[: max(1, PULL_GROUP_SIZE)],
+        "group_size": max(1, PULL_GROUP_SIZE),
+        "max_languages": PULL_MAX_LANGUAGES,
+    }
 
 
 @app.get("/api/ingest/status")

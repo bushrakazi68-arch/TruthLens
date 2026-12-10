@@ -74,9 +74,10 @@ You are a misinformation detection agent. Analyse this post:
 
 "{text}"
 
-The post may be written in English, Hindi, Marathi or Telugu. Understand it in
-its own language, but write EVERY field below in English, except KEYWORDS, which
-must stay in the post's original language and script. The CLAIM line is the
+The post may be written in English, Hindi, Marathi, Telugu, Bengali, Tamil, Kannada,
+Malayalam, Gujarati, Punjabi or Urdu. Understand it in its own language, but write
+EVERY field below in English, except KEYWORDS, which must stay in the post's original
+language and script. The CLAIM line is the
 English translation of the core assertion: it is what gets matched against
 English fact-checks and against the same claim reported by other outlets.
 

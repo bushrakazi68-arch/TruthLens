@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test:filters": "tsx --test src/lib/claimFilters.test.ts",
     "test:evidence": "tsx --test src/lib/evidence.test.ts",
-    "test:ingest": "tsx --test src/lib/ingestLink.test.ts"
+    "test:ingest": "tsx --test src/lib/ingestLink.test.ts",
+    "test:pull": "tsx --test src/lib/pullLanguages.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

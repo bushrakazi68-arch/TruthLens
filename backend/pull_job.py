@@ -44,6 +44,8 @@ class PullJob:
             "target": 0,          # claims wanted in total (0 = fixed-batch pull)
             "kept": 0,            # claims stored so far (the detector drops the rest)
             "by_language": {},    # {"te": {"kept": 3, "target": 5, "tried": 6}, ...}
+            "languages": [],      # the languages this pull covers, in order
+            "mode": "",           # how they were chosen: "auto" (rotation) | "core" | "custom"
             # Diagnostics: where the time went, and why posts were rejected.
             # `timing` holds running sums; the snapshot turns them into averages.
             "timing": {"posts": 0, "total_s": 0.0, "llm_s": 0.0, "wait_s": 0.0,

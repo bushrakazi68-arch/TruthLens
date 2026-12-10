@@ -1,5 +1,6 @@
 import { ClaimDomain, ClaimSeverity, DOMAIN_LABELS, IncidentClaim } from '../types';
 import { reviewLabel, severityOf } from './ui';
+import type { ClaimLanguageCode } from './pullLanguages';
 
 /**
  * Filtering, searching and sorting for the Live Claims page.
@@ -8,7 +9,7 @@ import { reviewLabel, severityOf } from './ui';
  * (npm run test:filters).
  */
 
-export type LanguageCode = 'en' | 'hi' | 'mr' | 'te';
+export type LanguageCode = ClaimLanguageCode;
 export type ReviewStatus = 'New' | 'Under Review' | 'Resolved' | 'Rejected';
 export type SortKey = 'recent' | 'oldest' | 'severity' | 'confidence';
 

@@ -162,7 +162,7 @@ export interface IngestionSignal {
   mediaType: 'text' | 'image_meme' | 'screenshot' | 'video_clip';
   mediaUrl?: string;
   /** Language the original post was written in. `content` stays in that language. */
-  language?: 'en' | 'hi' | 'mr' | 'te';
+  language?: 'en' | 'hi' | 'mr' | 'te' | 'gu' | 'bn' | 'ta' | 'kn' | 'ml' | 'pa' | 'ur';
 }
 
 export interface DetectorAnalysis {

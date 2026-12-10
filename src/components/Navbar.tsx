@@ -20,7 +20,8 @@ import {
 import { MainAppPage } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
-import { PRIMARY_LANGUAGES } from '../i18n/translations';
+import { LANGUAGES, PRIMARY_LANGUAGES } from '../i18n/translations';
+import { isPullChoice, type PullChoice } from '../lib/pullLanguages';
 import { TruthLensEyeMark } from './GlassIcons3D';
 import { LanguageDropdown } from './LanguageDropdown';
 
@@ -66,6 +67,11 @@ interface TopSearchHeaderProps {
   /** Progress text shown beside the sync icon while a pull runs, e.g. "3/10". */
   pullStatus?: string;
   onPullLive: () => void;
+  /** Which languages Pull Live covers: "auto" (rotate), "core" (the original four) or one language. */
+  pullChoice: PullChoice;
+  onPullChoiceChange: (choice: PullChoice) => void;
+  /** Language codes "auto" would cover on the next pull (from the backend), for the hint. */
+  autoNext?: string[];
   onOpenPage: (page: MainAppPage) => void;
   onOpenMobileNav: () => void;
   onOpenIngestModal: () => void;
@@ -387,6 +393,9 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
   isSyncing,
   pullStatus,
   onPullLive,
+  pullChoice,
+  onPullChoiceChange,
+  autoNext = [],
   onOpenPage,
   onOpenMobileNav,
   onOpenIngestModal,
@@ -446,6 +455,26 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
 
       {/* Header Controls: Sync + Submit Claim + Large Live Claims Button with Red Bell */}
       <div className="flex items-center justify-end gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
+        <select
+          value={pullChoice}
+          onChange={(e) => isPullChoice(e.target.value) && onPullChoiceChange(e.target.value)}
+          disabled={isSyncing}
+          aria-label="Languages to pull"
+          title={
+            pullChoice === 'auto' && autoNext.length
+              ? `${tr('Next pull covers')}: ${autoNext.map((c) => LANGUAGES.find((l) => l.code === c)?.label ?? c).join(', ')}`
+              : tr('Choose which language Pull Live fetches claims in')
+          }
+          className="max-w-[128px] py-2 pl-2 pr-1 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[11px] text-[var(--text-muted)] cursor-pointer disabled:opacity-55 shrink-0 outline-none focus:border-[#14E6B8]"
+        >
+          <option value="auto">{tr('Auto (rotate languages)')}</option>
+          <option value="core">{tr('Core: Telugu, Hindi, English, Marathi')}</option>
+          {LANGUAGES.slice(0, 11).map((l) => (
+            <option key={l.code} value={l.code}>
+              {tr('Pull')}: {l.label}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           onClick={onPullLive}

@@ -116,7 +116,7 @@ const LiveEvidencePanel = ({
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
         <span className="uppercase tracking-widest font-semibold text-[var(--text-muted)]">{tr('Live sources')}</span>
         <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--page-fg)]">
-          {tr('Fact-checker feeds (Hindi, Marathi, Telugu, English)')}
+          {tr('Fact-checker feeds (10 Indian languages and English)')}
         </span>
         <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--page-fg)]">
           {tr('Google Fact Check')}: {src?.factcheck_api.configured ? tr('connected') : tr('not set up')}
@@ -375,7 +375,7 @@ export const EvidenceReviewPage = ({
               className={selectClass(filters.language !== 'all')}
             >
               <option value="all">{tr('All languages')}</option>
-              {LANGUAGES.slice(0, 4).map((l) => (
+              {LANGUAGES.slice(0, 11).map((l) => (
                 <option key={l.code} value={l.code}>
                   {tr(l.label)}
                 </option>

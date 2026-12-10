@@ -118,7 +118,8 @@ Use ONLY the following retrieved evidence:
 EVIDENCE:
 {supporting_information}
 
-Evidence items may be written in Hindi, Marathi or Telugu; always write in English.
+Evidence items may be written in an Indian language (Hindi, Marathi, Telugu, Bengali, Tamil,
+Kannada, Malayalam, Gujarati, Punjabi or Urdu); always write in English.
 Some items may be about a different claim: ignore any item that does not directly
 address THIS claim. A news report that merely repeats the claim is not evidence
 against it.

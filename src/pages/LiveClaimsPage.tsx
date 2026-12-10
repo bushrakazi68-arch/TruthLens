@@ -205,7 +205,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
               className={selectClass(filters.language !== 'all')}
             >
               <option value="all">{tr('All languages')} ({total(languageCounts)})</option>
-              {LANGUAGES.slice(0, 4).map((l) => (
+              {LANGUAGES.slice(0, 11).map((l) => (
                 <option key={l.code} value={l.code}>
                   {tr(l.label)} ({count(languageCounts, l.code)})
                 </option>

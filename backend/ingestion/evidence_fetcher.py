@@ -87,6 +87,16 @@ FACT_CHECK_FEEDS = {
     "hi": ["BOOM Hindi", "Vishvas News Hindi", "Alt News Hindi"],
     "te": ["Newsmeter Telugu", "Factly Telugu", "Vishvas News Telugu"],
     "mr": ["Vishvas News Marathi", "FactCrescendo Marathi"],
+    # Added with the rotating pull. Only feeds that answered with entries are listed.
+    # Kannada has no active fact-checker feed (Newschecker's is dormant but its older
+    # fact-checks still match); its claims lean on the English feeds and Google's API.
+    "bn": ["FactCrescendo Bangla", "Newschecker Bangla", "BOOM Bangla"],
+    "ta": ["FactCrescendo Tamil", "Newschecker Tamil", "Vishvas News Tamil"],
+    "kn": ["Newschecker Kannada"],
+    "ml": ["FactCrescendo Malayalam", "Newschecker Malayalam", "Vishvas News Malayalam"],
+    "gu": ["FactCrescendo Gujarati", "Vishvas News Gujarati", "Newschecker Gujarati"],
+    "pa": ["Newschecker Punjabi", "Vishvas News Punjabi"],
+    "ur": ["Newschecker Urdu", "Vishvas News Urdu"],
 }
 KIND_FACT_CHECK = "fact_check"
 
@@ -95,7 +105,18 @@ KIND_FACT_CHECK = "fact_check"
 
 # Latin runs, Devanagari (minus the danda), Telugu. `\w` would split Indic words
 # at every vowel sign, so the ranges are spelled out.
-_WORD = re.compile(r"[A-Za-z0-9]+|[ऀ-ॣ०-ॿ]+|[ఀ-౿]+")
+_WORD = re.compile(
+    r"[A-Za-z0-9]+"
+    r"|[ऀ-ॣ०-ॿ]+"                                  # Devanagari (Hindi, Marathi)
+    r"|[\u0980-\u09FF]+"                              # Bengali
+    r"|[\u0A00-\u0A7F]+"                              # Gurmukhi (Punjabi)
+    r"|[\u0A80-\u0AFF]+"                              # Gujarati
+    r"|[\u0B80-\u0BFF]+"                              # Tamil
+    r"|[ఀ-౿]+"                                    # Telugu
+    r"|[\u0C80-\u0CFF]+"                              # Kannada
+    r"|[\u0D00-\u0D7F]+"                              # Malayalam
+    r"|[\u0620-\u065F\u066E-\u06D3\u06D5\u06FA-\u06FF]+"  # Urdu (Arabic script letters and marks)
+)
 
 _STOP = frozenset("""
 a an the of to in on at by for from with and or but if so as is are was were be been being it its this that these
@@ -117,6 +138,27 @@ _STOP_INDIC = frozenset("""
 """.split())
 
 
+# Generic fact-check vocabulary of the languages added later ("viral", "fact check",
+# "video", "claim"): in a fact-check feed nearly every headline has them, so they say
+# nothing about WHICH story. Anything missed is still down-weighted by the IDF weighting.
+_STOP_MORE = frozenset("""
+ভাইরাল ফ্যাক্ট চেক ভিডিও দাবি সত্য ফ্যাক্টচেক
+வைரல் உண்மை வீடியோ ஃபேக்ட் செக் கூற்று
+ವೈರಲ್ ಫ್ಯಾಕ್ಟ್ ಚೆಕ್ ವಿಡಿಯೋ ಸತ್ಯ ಹೇಳಿಕೆ
+വൈറൽ ഫാക്ട് ചെക്ക് വീഡിയോ സത്യം അവകാശവാദം
+વાયરલ ફેક્ટ ચેક વિડિયો દાવો સત્ય
+ਵਾਇਰਲ ਫੈਕਟ ਚੈੱਕ ਵੀਡੀਓ ਦਾਅਵਾ ਸੱਚ
+وائرل فیکٹ چیک ویڈیو دعویٰ سچ حقیقت
+اور میں سے پر کے کی کا کو نے ہیں ہوا ہوئی ہوئے تھا تھی تھے گیا گئی کیا جو لیے ساتھ کہا بھی
+এবং এই থেকে জন্য করে হয়েছে একটি করা
+மற்றும் ஒரு இந்த அந்த என்று என்ற உள்ள இல்லை ஆகும்
+ಮತ್ತು ಈ ಆ ಒಂದು ಎಂದು ಇದೆ ಅವರು ಇಲ್ಲ ಹಾಗೂ
+ഒരു എന്ന ഈ ആ അവർ ആണ് എന്ന് ഇല്ല
+અને આ એક છે હતા
+ਅਤੇ ਇਹ ਇੱਕ ਹੈ ਵਿੱਚ ਨੂੰ ਹਨ
+""".split())
+
+
 def _stem(tok: str) -> str:
     if tok.isascii():
         if len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss"):
@@ -134,7 +176,7 @@ def keywords(text: str) -> set[str]:
         if tok.isascii():
             if tok in _STOP or len(tok) < 2 or (tok.isdigit() and len(tok) < 4):
                 continue
-        elif len(tok) < 3 or tok in _STOP_INDIC:
+        elif len(tok) < 3 or tok in _STOP_INDIC or tok in _STOP_MORE:
             continue
         out.add(_stem(tok))
     return out

@@ -64,6 +64,13 @@ NEWS_FEEDS = {
     "hi": ["BBC Hindi", "NDTV India", "Amar Ujala", "Dainik Bhaskar", "Aaj Tak"],
     "te": ["BBC Telugu", "Sakshi", "TV9 Telugu", "NTV Telugu", "10TV", "Namasthe Telangana", "Oneindia Telugu"],
     "mr": ["BBC Marathi", "TV9 Marathi", "ABP Majha", "Saam TV", "Maharashtra Desha"],
+    "bn": ["BBC Bengali", "ABP Ananda", "TV9 Bangla"],
+    "ta": ["BBC Tamil", "Oneindia Tamil"],
+    "kn": ["Oneindia Kannada", "TV9 Kannada", "Public TV"],
+    "ml": ["Oneindia Malayalam", "Asianet News", "24 News"],
+    "gu": ["BBC Gujarati", "ABP Asmita", "TV9 Gujarati"],
+    "pa": ["BBC Punjabi", "ABP Sanjha"],
+    "ur": ["BBC Urdu", "Siasat Urdu"],
 }
 
 # A fact-check *about* a claim is not a place the claim came from.
