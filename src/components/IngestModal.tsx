@@ -107,9 +107,15 @@ export const IngestModal: React.FC<IngestModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-5">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-50 flex items-center justify-center p-3 sm:p-4">
+      {/* The card never grows past the screen: header and footer stay put, the middle scrolls. */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ingest a claim"
+        className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 sm:px-6 py-4 shrink-0">
           <div className="flex items-center space-x-2.5">
             <div className="w-9 h-9 rounded-lg bg-[#14E6B8]/12 border border-[#14E6B8]/35 flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
@@ -132,6 +138,8 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           </button>
         </div>
 
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5 space-y-5">
         {/* Presets Strip */}
         <div>
           <label className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wider block mb-2">
@@ -165,7 +173,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
         </div>
 
         {/* Custom Input Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-4">
           <div>
             <label htmlFor="ingest-link" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
               Link to the post (recommended):
@@ -190,7 +198,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="ingest-author" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
                 Posted by (optional):
@@ -218,7 +226,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="ingest-source" className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
                 {detected ? 'Source (from the link):' : 'Label as source:'}
@@ -279,19 +287,22 @@ export const IngestModal: React.FC<IngestModalProps> = ({
             />
           </div>
 
+        </div>
+        </div>
+
           {error && (
-            <div role="alert" className="rounded-md border border-rose-800 bg-rose-950/50 p-2.5 text-xs text-rose-200">
+            <div role="alert" className="mx-5 sm:mx-6 mb-3 shrink-0 rounded-md border border-rose-800 bg-rose-950/50 p-2.5 text-xs text-rose-200 max-h-24 overflow-y-auto">
               {error}
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-between">
-            <div className="flex items-center space-x-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
+          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="flex items-center space-x-1.5 text-[11px] font-mono text-[var(--text-muted)] min-w-0 flex-1 basis-56">
+              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>Typical run: 10-40s with the web search (longer if the LLM is rate-limited)</span>
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-2 shrink-0 ml-auto">
               <button
                 type="button"
                 onClick={onClose}
