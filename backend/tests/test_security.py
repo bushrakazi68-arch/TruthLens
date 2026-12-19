@@ -98,15 +98,105 @@ class SecurityLayerTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx1:
                 security.require_feature_access(req, resp, "counter_narrative", require_edit=True)
             self.assertEqual(ctx1.exception.status_code, 403)
+            self.assertIn("not authorized for this role", ctx1.exception.detail.lower())
 
             # View-only permission -> 403 on write
             with self.assertRaises(HTTPException) as ctx2:
                 security.require_feature_access(req, resp, "evidence_review", require_edit=True)
             self.assertEqual(ctx2.exception.status_code, 403)
+            self.assertIn("view-only", ctx2.exception.detail.lower())
+
+            # Both denied attempts were recorded in system audit logs
+            denied_logs = security.list_system_audit_logs(limit=10, action_filter="access.denied")
+            self.assertEqual(len(denied_logs), 2)
 
             # View-only permission -> allowed on read
             actor = security.require_feature_access(req, resp, "evidence_review", require_edit=False)
             self.assertEqual(actor["role"], "Analyst")
+
+    def test_endpoints_return_403_for_wrong_role_and_view_only(self):
+        from fastapi.testclient import TestClient
+        import main as app_main
+
+        citizen = {
+            "id": "u-cit",
+            "name": "Citizen User",
+            "email": "citizen@example.org",
+            "role": "General Citizen",
+            "allowed_features": [
+                "dashboard",
+                "live_claims",
+                "investigation",
+                "evidence_review",
+                "submit_claim",
+                "upload_verify",
+                "voice_ai",
+                "profile",
+            ],
+            "feature_permissions": {
+                "dashboard": "view",
+                "live_claims": "view",
+                "investigation": "view",
+                "evidence_review": "view",
+                "submit_claim": "view",
+                "upload_verify": "view",
+                "voice_ai": "view",
+                "profile": "view",
+            },
+        }
+        tok, _ = auth.create_jwt_token(citizen)
+        client = TestClient(app_main.app)
+        cookies = {auth.SESSION_COOKIE_NAME: tok}
+
+        with mock.patch.object(auth, "get_user_by_id", return_value=citizen):
+            # Missing feature -> 403
+            r1 = client.post("/api/ingest/bulk/background", cookies=cookies)
+            self.assertEqual(r1.status_code, 403, r1.text)
+            self.assertIn("not authorized for this role", r1.json()["detail"].lower())
+
+            r2 = client.post("/api/claims/predict-spread?claim=test", cookies=cookies)
+            self.assertEqual(r2.status_code, 403, r2.text)
+
+            r3 = client.post("/api/claims/c1/publish", cookies=cookies)
+            self.assertEqual(r3.status_code, 403, r3.text)
+
+            r4 = client.post("/api/claims/c1/review?approved=true", cookies=cookies)
+            self.assertEqual(r4.status_code, 403, r4.text)
+
+            r5 = client.get("/api/review-queue/items", cookies=cookies)
+            self.assertEqual(r5.status_code, 403, r5.text)
+
+            # View-only permission on edit routes -> 403
+            r6 = client.post("/api/ingest?text=hello", cookies=cookies)
+            self.assertEqual(r6.status_code, 403, r6.text)
+
+            r7 = client.post("/api/ingest/media", json={"note": "hi"}, cookies=cookies)
+            self.assertEqual(r7.status_code, 403, r7.text)
+
+            r8 = client.post("/api/evidence?text=proof", cookies=cookies)
+            self.assertEqual(r8.status_code, 403, r8.text)
+
+            r9 = client.post("/api/live-investigation/start", json={"headline": "Breaking claim"}, cookies=cookies)
+            self.assertEqual(r9.status_code, 403, r9.text)
+
+            r10 = client.put("/api/auth/profile", json={"name": "Citizen Updated"}, cookies=cookies)
+            self.assertEqual(r10.status_code, 403, r10.text)
+
+            # Role missing voice_ai / evidence / profile / investigation -> 403
+            minimal = {**citizen, "allowed_features": ["live_claims"], "feature_permissions": {"live_claims": "view"}}
+            minimal_tok, _ = auth.create_jwt_token(minimal)
+            with mock.patch.object(auth, "get_user_by_id", return_value=minimal):
+                r11 = client.get("/api/voice/tools", cookies={auth.SESSION_COOKIE_NAME: minimal_tok})
+                self.assertEqual(r11.status_code, 403, r11.text)
+
+                r12 = client.get("/api/evidence", cookies={auth.SESSION_COOKIE_NAME: minimal_tok})
+                self.assertEqual(r12.status_code, 403, r12.text)
+
+                r13 = client.get("/api/auth/profile", cookies={auth.SESSION_COOKIE_NAME: minimal_tok})
+                self.assertEqual(r13.status_code, 403, r13.text)
+
+                r14 = client.get("/api/live-investigation/by-claim/c1", cookies={auth.SESSION_COOKIE_NAME: minimal_tok})
+                self.assertEqual(r14.status_code, 403, r14.text)
 
 
 if __name__ == "__main__":

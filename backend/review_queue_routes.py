@@ -9,10 +9,12 @@ from pydantic import BaseModel
 try:
     import auth as auth_svc
     import review_queue as rq_svc
+    import security as sec_svc
     from auth_routes import _require_admin_claims, _require_authenticated_claims
 except ImportError:  # pragma: no cover
     from backend import auth as auth_svc
     from backend import review_queue as rq_svc
+    from backend import security as sec_svc
     from backend.auth_routes import _require_admin_claims, _require_authenticated_claims
 
 
@@ -53,24 +55,16 @@ class FinalizeReportRequest(BaseModel):
 
 
 def _require_professional_reviewer(request: Request, response: Response, *, require_edit: bool = False) -> dict[str, Any]:
-    claims = _require_authenticated_claims(request, response)
-    user = auth_svc.get_user_by_id(claims["sub"])
-    if not user:
-        raise HTTPException(status_code=401, detail="User account inactive.")
-    allowed = user.get("allowed_features")
-    if isinstance(allowed, list) and "human_review" not in allowed:
-        raise HTTPException(
-            status_code=403,
-            detail="Only verified professionals or roles granted Human Review access can view and vote here.",
-        )
-    if require_edit:
-        perms = user.get("feature_permissions")
-        if isinstance(perms, dict) and perms.get("human_review") == "view":
-            raise HTTPException(
-                status_code=403,
-                detail="Your role has view-only permission for Human Review & Voting.",
-            )
-    return user
+    actor = sec_svc.require_feature_access(
+        request,
+        response,
+        "human_review",
+        require_edit=require_edit,
+        allow_anonymous=False,
+    )
+    if actor is None:
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    return actor
 
 
 def _optional_authenticated_user(request: Request, response: Response) -> dict[str, Any] | None:
@@ -83,7 +77,13 @@ def _optional_authenticated_user(request: Request, response: Response) -> dict[s
 
 @user_router.get("/items")
 def list_review_queue_items(request: Request, response: Response, sync_live: bool = False):
-    user = _optional_authenticated_user(request, response)
+    user = sec_svc.require_feature_access(
+        request,
+        response,
+        "human_review",
+        require_edit=False,
+        allow_anonymous=True,
+    )
     viewer_id = user["id"] if user else None
     items = rq_svc.list_unclaimed_news(viewer_id=viewer_id, sync_live=bool(sync_live and user))
     return {"items": items, "count": len(items), "can_contribute": bool(user)}

@@ -12,11 +12,12 @@ import json
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from live_investigation.service import live_investigation_service
+import security as sec_svc
 
 
 router = APIRouter(prefix="/api/live-investigation", tags=["live-investigation"])
@@ -50,7 +51,8 @@ def _format_sse(event_type: str, data: dict, event_id: int | None = None) -> str
 
 
 @router.post("/start")
-def start_live_investigation(req: StartInvestigationRequest):
+def start_live_investigation(req: StartInvestigationRequest, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=True, allow_anonymous=True)
     try:
         session = live_investigation_service.start_or_resume(
             claim_id=req.claim_id,
@@ -66,7 +68,8 @@ def start_live_investigation(req: StartInvestigationRequest):
 
 
 @router.get("/sessions/{session_id}")
-def get_live_investigation_session(session_id: str):
+def get_live_investigation_session(session_id: str, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=False, allow_anonymous=True)
     sess = live_investigation_service.store.get_full_session(session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Live investigation session not found")
@@ -74,7 +77,8 @@ def get_live_investigation_session(session_id: str):
 
 
 @router.get("/by-claim/{claim_id}")
-def get_live_investigation_by_claim(claim_id: str):
+def get_live_investigation_by_claim(claim_id: str, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=False, allow_anonymous=True)
     sess = live_investigation_service.store.find_session_by_claim_or_headline(claim_id=claim_id)
     if not sess:
         return {"ok": True, "session": None}
@@ -83,7 +87,8 @@ def get_live_investigation_by_claim(claim_id: str):
 
 
 @router.post("/sessions/{session_id}/refresh")
-def refresh_live_investigation(session_id: str):
+def refresh_live_investigation(session_id: str, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=True, allow_anonymous=True)
     sess = live_investigation_service.store.get_session_raw(session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Live investigation session not found")
@@ -92,7 +97,8 @@ def refresh_live_investigation(session_id: str):
 
 
 @router.post("/sessions/{session_id}/monitoring")
-def toggle_live_investigation_monitoring(session_id: str, req: MonitoringToggleRequest):
+def toggle_live_investigation_monitoring(session_id: str, req: MonitoringToggleRequest, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=True, allow_anonymous=True)
     sess = live_investigation_service.set_monitoring(session_id, req.enabled)
     if not sess:
         raise HTTPException(status_code=404, detail="Live investigation session not found")
@@ -100,7 +106,8 @@ def toggle_live_investigation_monitoring(session_id: str, req: MonitoringToggleR
 
 
 @router.post("/sessions/{session_id}/chat")
-def chat_live_investigation(session_id: str, req: ChatRequest):
+def chat_live_investigation(session_id: str, req: ChatRequest, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=True, allow_anonymous=True)
     try:
         msg = live_investigation_service.answer_chat(
             session_id, req.question, language=req.language
@@ -113,7 +120,8 @@ def chat_live_investigation(session_id: str, req: ChatRequest):
 
 
 @router.get("/sessions/{session_id}/brief")
-def brief_live_investigation(session_id: str):
+def brief_live_investigation(session_id: str, request: Request, response: Response):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=False, allow_anonymous=True)
     return live_investigation_service.get_voice_brief(session_id)
 
 
@@ -121,9 +129,11 @@ def brief_live_investigation(session_id: str):
 async def stream_live_investigation(
     session_id: str,
     request: Request,
+    response: Response,
     after_seq: int = 0,
     last_event_id: Optional[str] = Header(default=None),
 ):
+    sec_svc.require_feature_access(request, response, "investigation", require_edit=False, allow_anonymous=True)
     sess = live_investigation_service.store.get_full_session(session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Live investigation session not found")

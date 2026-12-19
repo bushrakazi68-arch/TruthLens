@@ -41,9 +41,22 @@ const ProfilePage = lazy(() =>
 const AdminPage = lazy(() =>
   import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })),
 );
+const ForbiddenPage = lazy(() =>
+  import('./pages/ForbiddenPage').then((m) => ({ default: m.ForbiddenPage })),
+);
 const IngestModal = lazy(() =>
   import('./components/IngestModal').then((m) => ({ default: m.IngestModal })),
 );
+import {
+  FORBIDDEN_EVENT_NAME,
+  PAGE_LABELS,
+  clearForbiddenDetails,
+  extractForbiddenMessage,
+  loadForbiddenDetails,
+  notifyForbidden,
+  saveForbiddenDetails,
+  type ForbiddenDetails,
+} from './lib/forbidden';
 import { describeTrace } from './lib/ingestLink';
 import {
   loadPullChoice,
@@ -116,8 +129,69 @@ function MisinformationContainmentApp() {
   }, []);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const currentUserRef = useRef<AuthUser | null>(null);
+  currentUserRef.current = currentUser;
   const [authTokenExpiresAt, setAuthTokenExpiresAt] = useState<number | null>(null);
   const [authError, setAuthError] = useState('');
+  const [forbiddenDetails, setForbiddenDetails] = useState<ForbiddenDetails | null>(() => loadForbiddenDetails());
+
+  const redirectToForbidden = React.useCallback(
+    (details: ForbiddenDetails) => {
+      saveForbiddenDetails(details);
+      setForbiddenDetails(details);
+      setIsIngestModalOpen(false);
+      setActivePage('forbidden');
+    },
+    [setActivePage],
+  );
+
+  // Listen for forbidden events and intercept 403 responses from any same-origin /api/* call
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onForbidden = (ev: Event) => {
+      const detail = (ev as CustomEvent<ForbiddenDetails>).detail;
+      if (detail && detail.reason) {
+        redirectToForbidden(detail);
+      }
+    };
+    window.addEventListener(FORBIDDEN_EVENT_NAME, onForbidden);
+
+    const originalFetch = window.fetch.bind(window);
+    const wrappedFetch: typeof window.fetch = async (input, init) => {
+      const response = await originalFetch(input, init);
+      if (response.status === 403) {
+        try {
+          const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          const url = new URL(rawUrl, window.location.origin);
+          const isSameOriginApi = url.origin === window.location.origin && url.pathname.startsWith('/api/');
+          const isAuthForm =
+            url.pathname === '/api/auth/login' ||
+            url.pathname === '/api/auth/register' ||
+            url.pathname === '/api/admin/login';
+          if (isSameOriginApi && !isAuthForm) {
+            const body = await response.clone().json().catch(() => null);
+            const reason = extractForbiddenMessage(body);
+            notifyForbidden({
+              source: 'api',
+              reason,
+              role: currentUserRef.current?.role || 'Guest / Unauthenticated',
+              resource: url.pathname,
+            });
+          }
+        } catch {
+          // ignore parsing errors
+        }
+      }
+      return response;
+    };
+    window.fetch = wrappedFetch;
+
+    return () => {
+      window.removeEventListener(FORBIDDEN_EVENT_NAME, onForbidden);
+      window.fetch = originalFetch;
+    };
+  }, [redirectToForbidden]);
 
   const [incidents, setIncidents] = useState<IncidentClaim[]>([]);
   // null = not checked yet, true = reachable, false = offline
@@ -505,7 +579,13 @@ function MisinformationContainmentApp() {
 
   const handlePullLiveSignals = async (choice: PullChoice = pullChoice) => {
     if (!canEditFeature(currentUser, 'pull_live')) {
-      showToast('Your role has view-only permission for Pull Live Signals.', 'info');
+      redirectToForbidden({
+        source: 'page',
+        role: currentUser?.role || 'Unknown',
+        resource: 'Pull Live Signals',
+        required: 'Pull Live Signals (Edit)',
+        reason: `You are not authorized for this role action. Your role (${currentUser?.role || 'Unknown'}) does not have edit permission for Pull Live Signals.`,
+      });
       return;
     }
 
@@ -550,7 +630,14 @@ function MisinformationContainmentApp() {
   // Returns null on success, or a sentence for the modal to show.
   const handleSubmitClaim = async (payload: IngestPayload): Promise<string | null> => {
     if (!canEditFeature(currentUser, 'submit_claim')) {
-      return 'Your role has view-only permission for Submit Claim.';
+      redirectToForbidden({
+        source: 'page',
+        role: currentUser?.role || 'Unknown',
+        resource: 'Submit Claim',
+        required: 'Submit Claim (Edit)',
+        reason: `You are not authorized for this role action. Your role (${currentUser?.role || 'Unknown'}) does not have edit permission for Submit Claim.`,
+      });
+      return 'You are not authorized for this role.';
     }
     setIsProcessing(true);
     try {
@@ -562,6 +649,13 @@ function MisinformationContainmentApp() {
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 403) {
+          return typeof data.detail === 'string'
+            ? data.detail
+            : typeof data.error === 'string'
+              ? data.error
+              : 'You are not authorized for this role.';
+        }
         // 400/422 carry a sentence written for the person (bad link, unreadable time...).
         if (response.status === 400 || response.status === 422) {
           return typeof data.error === 'string' ? data.error : 'The claim could not be processed.';
@@ -667,7 +761,13 @@ function MisinformationContainmentApp() {
   const handleReviewDecision = async (incidentId: string, approved: boolean) => {
     const gateFeature = activePage === 'human_review' ? 'human_review' : 'counter_narrative';
     if (!canEditFeature(currentUser, gateFeature)) {
-      showToast('Your role has view-only permission for review decisions.', 'info');
+      redirectToForbidden({
+        source: 'page',
+        role: currentUser?.role || 'Unknown',
+        resource: PAGE_LABELS[gateFeature] || gateFeature,
+        required: `${PAGE_LABELS[gateFeature] || gateFeature} (Edit)`,
+        reason: `You are not authorized for this role action. Your role (${currentUser?.role || 'Unknown'}) does not have edit permission for review decisions.`,
+      });
       return;
     }
     setIncidents((prev) =>
@@ -703,7 +803,13 @@ function MisinformationContainmentApp() {
   // Index a piece of evidence the user typed in (with its source link, if given).
   const handleAddEvidence = async (text: string, extra?: { url?: string; domain?: string }) => {
     if (!canEditFeature(currentUser, 'evidence_review')) {
-      showToast('Your role has view-only permission for Evidence Review.', 'info');
+      redirectToForbidden({
+        source: 'page',
+        role: currentUser?.role || 'Unknown',
+        resource: 'Evidence Review',
+        required: 'Evidence Review (Edit)',
+        reason: `You are not authorized for this role action. Your role (${currentUser?.role || 'Unknown'}) does not have edit permission for Evidence Review.`,
+      });
       return;
     }
     const clean = text.trim();
@@ -806,6 +912,8 @@ function MisinformationContainmentApp() {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {}
     clearPersistedNavigation(window.sessionStorage);
+    clearForbiddenDetails();
+    setForbiddenDetails(null);
     setCurrentUser(null);
     setAuthTokenExpiresAt(null);
     activePageRef.current = 'home';
@@ -837,7 +945,8 @@ function MisinformationContainmentApp() {
       activePage === 'auth' ||
       activePage === 'role_select' ||
       activePage === 'admin' ||
-      activePage === 'profile'
+      activePage === 'profile' ||
+      activePage === 'forbidden'
     ) {
       return;
     }
@@ -846,13 +955,36 @@ function MisinformationContainmentApp() {
       return;
     }
     if (!hasFeatureAccess(currentUser, activePage)) {
-      setActivePage(firstAllowedPage(currentUser));
+      const pageLabel = PAGE_LABELS[activePage] || activePage;
+      redirectToForbidden({
+        source: 'page',
+        role: currentUser.role || 'Unknown',
+        resource: pageLabel,
+        required: pageLabel,
+        reason: `You are not authorized for this role. Your role (${currentUser.role || 'Unknown'}) does not have permission to open ${pageLabel}.`,
+      });
     }
-  }, [currentUser, activePage]);
+  }, [currentUser, activePage, redirectToForbidden, setActivePage]);
 
   let content: React.ReactNode;
 
-  if (activePage === 'admin') {
+  if (activePage === 'forbidden') {
+    content = (
+      <Suspense fallback={<div className="min-h-screen hero-atmosphere" />}>
+        <ForbiddenPage
+          currentUser={currentUser}
+          details={forbiddenDetails}
+          allowedHomePage={currentUser ? firstAllowedPage(currentUser) : 'home'}
+          onNavigate={(page) => {
+            clearForbiddenDetails();
+            setForbiddenDetails(null);
+            setActivePage(page);
+          }}
+          onLogout={currentUser ? handleLogout : undefined}
+        />
+      </Suspense>
+    );
+  } else if (activePage === 'admin') {
     content = (
       <Suspense fallback={<div className="min-h-screen bg-[#f8f8f8]" />}>
         <AdminPage onNavigate={setActivePage} />
@@ -1144,6 +1276,7 @@ function MisinformationContainmentApp() {
         activePage !== 'auth' &&
         activePage !== 'role_select' &&
         activePage !== 'admin' &&
+        activePage !== 'forbidden' &&
         hasFeatureAccess(currentUser, 'voice_ai') && <GlobalVoiceAssistant />}
     </>
   );
