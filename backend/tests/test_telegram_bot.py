@@ -169,7 +169,8 @@ class TestFormattersAndLimits(unittest.TestCase):
         ):
             text, kb = fn(detail)
             self.assertNotIn("<script>", text)
-            self.assertIn("&lt;chips&gt;", text)
+            if fn in (fmt.format_claim_overview, fmt.format_claim_audit):
+                self.assertIn("&lt;chips&gt;", text)
             for cb in _all_callback_datas(kb):
                 self.assertLessEqual(len(cb.encode("utf-8")), 64, msg=f"callback too long: {cb}")
 
@@ -212,6 +213,8 @@ class TestFormattersAndLimits(unittest.TestCase):
 class TestTelegramHandlers(unittest.TestCase):
     def setUp(self):
         clear_all_sessions()
+        handlers._SEEN_MSGS.clear()
+        handlers._SEEN_MSGS_SET.clear()
         os.environ.pop("TELEGRAM_ALLOWED_CHAT_IDS", None)
         os.environ.pop("TELEGRAM_ADMIN_CHAT_IDS", None)
         self.client = FakeTelegramClient()
@@ -475,11 +478,39 @@ class TestTelegramHandlers(unittest.TestCase):
             )
             mocked_media.assert_called_once()
             sent = self.client.sent[-1]["text"]
+            self.assertIn("NO — False", sent)
             self.assertIn("AI-Generated or Manipulated", sent)
             self.assertIn("warped text", sent)
             self.assertIn("clm-1234567890", sent)
+            self.assertNotIn("Extracted Text (snippet)", sent)
             for cb in _all_callback_datas(self.client.sent[-1]["reply_markup"]):
                 self.assertLessEqual(len(cb.encode("utf-8")), 64)
+
+        # Crisp YES verdict for factual/benign image clipping
+        benign = {
+            "ok": True,
+            "dropped": True,
+            "verdict": "verified_factual_or_benign",
+            "claim_tested": "Aditya University hosted HackWithAditya 2026.",
+            "severity": 1,
+            "confidence": 0.1,
+            "extraction": {
+                "input_kind": "image",
+                "authenticity_status": "authentic",
+                "ai_indicators": [],
+                "visual_and_audio_summary": "Newspaper clipping.",
+            },
+        }
+        with mock.patch.object(svc, "verify_uploaded_media", return_value=benign):
+            handlers.handle_update(
+                self.client,
+                {"message": {"message_id": 51, "chat": {"id": 42}, "photo": [{"file_id": "img2"}]}},
+            )
+            sent_yes = self.client.sent[-1]["text"]
+            self.assertIn("YES — Likely True", sent_yes)
+            self.assertIn("Aditya University", sent_yes)
+            self.assertNotIn("photo_51", sent_yes)
+            self.assertNotIn("Extracted Text", sent_yes)
 
     def test_live_investigation_tabs_toggle_and_story_chat(self):
         sess_obj = {
@@ -622,6 +653,15 @@ class TestTelegramHandlers(unittest.TestCase):
             self.assertIn("no external transmission", self.client.sent[-1]["text"])
             handlers.handle_update(self.client, {"message": {"message_id": 93, "chat": {"id": 42}, "text": "/pullreport"}})
             self.assertIn("Latest Pull Diagnostics Report", self.client.sent[-1]["text"])
+
+    def test_duplicate_message_and_update_dedup(self):
+        self.assertTrue(runner._mark_update_seen(999001))
+        self.assertFalse(runner._mark_update_seen(999001))
+        with mock.patch.object(svc, "fetch_dashboard_overview", return_value={"db_reachable": True, "metrics": {}}):
+            msg = {"message": {"message_id": 777, "chat": {"id": 42}, "text": "/start"}}
+            handlers.handle_update(self.client, msg)
+            handlers.handle_update(self.client, msg)
+            self.assertEqual(len(self.client.sent), 1)
 
 
 if __name__ == "__main__":

@@ -5,8 +5,10 @@ free-text/forwarded claims, URLs, and voice messages into TruthLens services.
 
 from __future__ import annotations
 
+from collections import deque
 import os
 import re
+import threading
 from typing import Any
 
 from translate import LANGUAGE_NAMES as TRANSLATE_NAMES
@@ -20,6 +22,24 @@ _PER_PAGE = 5
 _CLAIM_ID_RE = re.compile(r"^clm-[a-z0-9]{6,20}$", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 _VALID_SORTS = ("recent", "oldest", "severity", "confidence")
+_SEEN_MSGS: deque[tuple[str, int]] = deque(maxlen=500)
+_SEEN_MSGS_SET: set[tuple[str, int]] = set()
+_SEEN_MSGS_LOCK = threading.Lock()
+
+
+def _is_duplicate_message(chat_id: int | str, message_id: Any) -> bool:
+    if not isinstance(message_id, int):
+        return False
+    key = (str(chat_id), message_id)
+    with _SEEN_MSGS_LOCK:
+        if key in _SEEN_MSGS_SET:
+            return True
+        if len(_SEEN_MSGS) == _SEEN_MSGS.maxlen:
+            old = _SEEN_MSGS.popleft()
+            _SEEN_MSGS_SET.discard(old)
+        _SEEN_MSGS.append(key)
+        _SEEN_MSGS_SET.add(key)
+        return False
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -379,24 +399,14 @@ def _run_quick_detect(
         return
 
     sess.extra["last_text_check"] = raw_text
-    verdict = "🚩 Potential Misinformation" if out.get("is_misinformation") else "✅ Routine / Benign"
-    dom = fmt.DOMAIN_LABELS.get(str(out.get("category") or "other"), str(out.get("category") or "other"))
-    techs = ", ".join(out.get("techniques") or []) or "none"
-    kws = ", ".join(out.get("keywords") or []) or "none"
-
+    verdict = "❌ NO — Likely Misinformation" if out.get("is_misinformation") else "✅ YES — Routine / Benign"
+    desc = str(out.get("rationale") or out.get("claim") or "").strip()[:180]
     lines = [
-        "<b>🎯 Quick Claim Detector</b> <i>(no Neo4j write)</i>",
-        f"{fmt._sev_badge(out.get('severity'))} ({out.get('severity', 0)}/10) · Conf: <b>{fmt._fmt_pct(out.get('confidence'), scale_100=True)}</b>",
-        f"Verdict: <b>{verdict}</b> · Status: <code>{fmt.esc(out.get('status') or '')}</code> · Domain: <b>{fmt.esc(dom)}</b>",
-        "",
-        f"<b>Extracted Claim:</b>\n“{fmt.esc(out.get('claim') or raw_text)}”",
+        f"<b>🎯 Quick Claim Detector</b> · {verdict}",
+        f"{fmt._sev_badge(out.get('severity'))} ({out.get('severity', 0)}/10 · {fmt._fmt_pct(out.get('confidence'), scale_100=True)})",
     ]
-    if out.get("rationale"):
-        lines.append(f"\n<b>Rationale:</b>\n{fmt.esc(out['rationale'])}")
-    if out.get("harm"):
-        lines.append(f"<b>Potential Harm:</b> {fmt.esc(out['harm'])}")
-    lines.append(f"<b>Techniques:</b> {fmt.esc(techs)}")
-    lines.append(f"<b>Keywords:</b> <i>{fmt.esc(kws)}</i>")
+    if desc:
+        lines.append(fmt.esc(desc))
 
     client.send_message(
         chat_id,
@@ -433,12 +443,8 @@ def _run_claim_investigation(
         return
 
     if out.get("dropped"):
-        text = (
-            "<b>ℹ️ Statement Dropped at Claim Detector</b>\n\n"
-            f"<b>Tested:</b> “{fmt.esc(out.get('claim_tested', ''))}”\n"
-            f"<b>Severity:</b> {out.get('severity', 1)}/10 · <b>Confidence:</b> {fmt._fmt_pct(out.get('confidence'), scale_100=True)}\n"
-            f"<b>Reason:</b> {fmt.esc(out.get('drop_reason') or out.get('rationale') or 'Classified as routine news or benign statement, so nothing was stored.')}"
-        )
+        desc = str(out.get("drop_reason") or out.get("rationale") or out.get("claim_tested") or "Routine / benign statement.")[:180]
+        text = f"✅ <b>YES — Likely True</b> (Dropped at Claim Detector)\n{fmt.esc(desc)}"
         client.send_message(
             chat_id,
             text,
@@ -466,6 +472,8 @@ def handle_message(client: TelegramBotClient, msg: dict[str, Any]) -> None:
 
     sess = get_session(chat_id)
     msg_id = msg.get("message_id")
+    if _is_duplicate_message(chat_id, msg_id):
+        return
 
     # Handle Voice Note input when present
     if msg.get("voice") and not (msg.get("text") or msg.get("caption")):

@@ -9,6 +9,7 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -25,6 +26,9 @@ _STATE_LOCK = threading.Lock()
 _BOT_CLIENT: TelegramBotClient | None = None
 _POLL_THREAD: threading.Thread | None = None
 _STOP_EVENT = threading.Event()
+_SEEN_UPDATES: deque[int] = deque(maxlen=500)
+_SEEN_UPDATES_SET: set[int] = set()
+_SEEN_LOCK = threading.Lock()
 _RUNTIME_INFO: dict[str, Any] = {
     "bot_name": BOT_NAME,
     "configured": False,
@@ -62,6 +66,21 @@ def bot_status() -> dict[str, Any]:
         }
 
 
+def _mark_update_seen(update_id: Any) -> bool:
+    """Return True if this update_id is new, False if already handled (dedup guard)."""
+    if not isinstance(update_id, int):
+        return True
+    with _SEEN_LOCK:
+        if update_id in _SEEN_UPDATES_SET:
+            return False
+        if len(_SEEN_UPDATES) == _SEEN_UPDATES.maxlen:
+            old = _SEEN_UPDATES.popleft()
+            _SEEN_UPDATES_SET.discard(old)
+        _SEEN_UPDATES.append(update_id)
+        _SEEN_UPDATES_SET.add(update_id)
+        return True
+
+
 def _polling_loop(client: TelegramBotClient) -> None:
     offset: int | None = None
     # Ensure no lingering webhook blocks getUpdates
@@ -89,6 +108,8 @@ def _polling_loop(client: TelegramBotClient) -> None:
                 uid = upd.get("update_id")
                 if isinstance(uid, int):
                     offset = uid + 1
+                if not _mark_update_seen(uid):
+                    continue
                 try:
                     handle_update(client, upd)
                     with _STATE_LOCK:
@@ -97,11 +118,16 @@ def _polling_loop(client: TelegramBotClient) -> None:
                     logger.exception("Error handling Telegram update %s: %s", uid, exc)
                     with _STATE_LOCK:
                         _RUNTIME_INFO["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
+            # Avoid tight spin loops when Telegram returns 409 Conflict from another poller.
+            if not updates:
+                with _STATE_LOCK:
+                    last_err = str(_RUNTIME_INFO.get("last_error") or "")
+                time.sleep(1.5 if "conflict" in last_err.lower() else 0.1)
         except Exception as exc:
             logger.warning("Telegram polling error: %s", exc)
             with _STATE_LOCK:
                 _RUNTIME_INFO["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
-            time.sleep(3.0)
+            time.sleep(4.0)
 
     with _STATE_LOCK:
         _RUNTIME_INFO["running"] = False
@@ -206,6 +232,8 @@ async def telegram_webhook(
         raise HTTPException(status_code=503, detail="TELEGRAM_BOT_TOKEN is not configured.")
 
     update = await request.json()
+    if not _mark_update_seen(update.get("update_id")):
+        return {"ok": True, "deduplicated": True}
     try:
         handle_update(client, update)
         with _STATE_LOCK:

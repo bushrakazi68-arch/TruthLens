@@ -102,16 +102,9 @@ def format_welcome_menu(lang: str = "en", overview: dict[str, Any] | None = None
     )
 
     text = (
-        "<b>👁 TruthLens</b> — <i>Misinformation Intelligence Platform</i>\n"
-        "<i>Detect → Trace → Predict → Counter</i>\n\n"
-        "Access the full TruthLens portal right from Telegram — <i>no login required for claims, uploads, live tracking, or community review</i>:\n"
-        "• <b>Verify Claim / URL / Media</b> — paste text, forwarded post, link, voice note, photo, video, audio, PDF, DOCX, CSV, or TXT\n"
-        "• <b>Dashboard &amp; Live Claims</b> — filter by severity, topic, language, status &amp; sort order\n"
-        "• <b>Origin, Spread &amp; Live Mode</b> — Neo4j provenance, R0 projection, breaking-news SSE engine &amp; Story AI chat\n"
-        "• <b>Counter-Narrative &amp; Review Hub</b> — Full/Social/Truth-Sandwich/Advisory formats, Unclaimed News voting &amp; A4 PDF reports\n"
-        "• <b>Pull Live &amp; AI Analytics</b> — ingest 11 languages, geo breakdowns, trends &amp; comparison\n\n"
-        f"🌐 Output language: <b>{esc(_lang_name(lang))}</b>\n"
-        f"📡 {status_line}"
+        "<b>👁 TruthLens</b> — <i>Detect → Trace → Counter</i>\n"
+        f"{status_line} · Lang: <b>{esc(_lang_name(lang))}</b>\n\n"
+        "Paste any claim, link, photo, video, file, or voice note to verify."
     )
 
     keyboard = {
@@ -203,29 +196,22 @@ def format_dashboard(analytics: dict[str, Any], period: str = "all") -> tuple[st
     )
 
     lines = [
-        f"<b>📊 TruthLens Dashboard</b> · <i>{esc(period_label)}</i>",
-        "",
-        f"• <b>Total Claims:</b> {_fmt_num(analytics.get('sample_size', 0))} (corpus: {_fmt_num(analytics.get('total_stored_claims', 0))})",
-        f"• <b>Flagged (High/Critical):</b> {_fmt_num(m.get('flagged_high_critical', 0))}",
-        f"• <b>Under Human Review:</b> {_fmt_num(rev.get('pending', 0))} "
-        f"(Approved: {_fmt_num(rev.get('approved', 0))} · Rejected: {_fmt_num(rev.get('rejected', 0))})",
-        f"• <b>Evidence Docs Indexed:</b> {_fmt_num(m.get('indexed_evidence_docs', 0))}",
-        f"• <b>Counter-Narratives Drafted:</b> {_fmt_num(m.get('counter_narratives_drafted', 0))} "
-        f"({m.get('grounded_evidence_rate_pct', 0)}% grounded)",
-        "",
-        f"<b>Severity Split:</b> 🔴 {sev.get('critical', 0)} Critical · 🟠 {sev.get('high', 0)} High · 🟡 {sev.get('medium', 0)} Med · 🟢 {sev.get('low', 0)} Low",
+        f"<b>📊 Dashboard</b> · <i>{esc(period_label)}</i>",
+        f"Claims: <b>{_fmt_num(analytics.get('sample_size', 0))}</b> (total {_fmt_num(analytics.get('total_stored_claims', 0))}) · Flagged: <b>{_fmt_num(m.get('flagged_high_critical', 0))}</b>",
+        f"Review: <b>{_fmt_num(rev.get('pending', 0))}</b> open · ✅ {_fmt_num(rev.get('approved', 0))} · ❌ {_fmt_num(rev.get('rejected', 0))}",
+        f"Evidence: <b>{_fmt_num(m.get('indexed_evidence_docs', 0))}</b> docs · Grounded: <b>{m.get('grounded_evidence_rate_pct', 0)}%</b>",
+        f"Severity: 🔴 {sev.get('critical', 0)} · 🟠 {sev.get('high', 0)} · 🟡 {sev.get('medium', 0)} · 🟢 {sev.get('low', 0)}",
     ]
     if m.get("avg_pipeline_latency_s") is not None:
-        lines.append(f"<b>Avg Pipeline Latency:</b> {m['avg_pipeline_latency_s']}s")
+        lines.append(f"Avg Latency: <b>{m['avg_pipeline_latency_s']}s</b>")
 
     if top:
-        lines.append("")
-        lines.append("<b>Top Tracked Signals:</b>")
-        for c in top[:5]:
+        lines.append("\n<b>Top Signals:</b>")
+        for c in top[:3]:
             cid = c.get("id") or ""
-            claim_txt = (c.get("claim") or "")[:95]
+            claim_txt = (c.get("claim") or "")[:75]
             lines.append(
-                f"• <code>{esc(cid)}</code> [{_sev_badge(c.get('severity'), c.get('severity_band'))}] — {esc(claim_txt)}"
+                f"• <code>{esc(cid)}</code> {_sev_badge(c.get('severity'), c.get('severity_band'))} — {esc(claim_txt)}"
             )
     else:
         lines.append("")
@@ -434,28 +420,21 @@ def format_claim_overview(
     kws = ", ".join(det.get("keywords") or []) or "none"
 
     lines = [
-        f"<b>🔍 Investigation · <code>{esc(cid)}</code></b>",
-        f"{_sev_badge(det.get('severity'), brief.get('severity_band'))} ({det.get('severity')}/10) · Conf: <b>{conf}</b> · Domain: <b>{esc(domain)}</b>",
-        f"Source: <b>{esc(brief.get('source') or 'unknown')}</b> · Lang: <b>{esc(_lang_name(brief.get('language', 'en')))}</b> · Review: <b>{esc(brief.get('review_status', 'pending'))}</b>",
-        "",
-        f"<b>Core Claim:</b>\n“{esc(claim_text)}”",
+        f"<b>🔍 <code>{esc(cid)}</code></b> · {_sev_badge(det.get('severity'), brief.get('severity_band'))} ({det.get('severity')}/10 · {conf})",
+        f"<b>“{esc(claim_text)}”</b>",
     ]
     if translated_fields:
-        lines.append(f"<i>(Machine translation into {_lang_name(user_lang)} — verification rests on English corpus)</i>")
-
-    orig_post = (brief.get("original_text") or "").strip()
-    if orig_post and orig_post.lower() != str(brief.get("claim") or "").lower():
-        lines.append(f"\n<b>Original Signal:</b>\n<i>{esc(orig_post[:360])}</i>")
-
+        lines.append(f"<i>({esc(_lang_name(user_lang))} machine translation)</i>")
     if rationale:
-        lines.append(f"\n<b>Detector Rationale:</b>\n{esc(rationale)}")
+        lines.append(esc(rationale[:200]))
     if harm:
-        lines.append(f"<b>Potential Harm:</b> {esc(harm)}")
-    lines.append(f"<b>Techniques:</b> {esc(techs)}")
-    lines.append(f"<b>Flagged Phrases:</b> <i>{esc(kws)}</i>")
-
+        lines.append(f"<b>Harm:</b> {esc(harm[:120])}")
+    meta_line = f"{esc(domain)} · {esc(brief.get('source') or 'unknown')} · {esc(str(brief.get('language', 'en')).upper())} · {esc(brief.get('review_status', 'pending'))}"
+    lines.append(f"<i>{meta_line}</i>")
+    if det.get("techniques"):
+        lines.append(f"<i>Tags: {esc(', '.join(det['techniques'][:3]))}</i>")
     if brief.get("published_at"):
-        lines.append(f"\n📢 <b>Released locally:</b> {esc(brief['published_at'])} ({esc(brief.get('published_channel', 'internal_register'))})")
+        lines.append(f"📢 Released locally: {esc(str(brief['published_at'])[:19])}")
 
     return "\n".join(lines), _claim_action_keyboard(cid, "ov", user_lang)
 
@@ -479,36 +458,27 @@ def format_claim_origin(
     summary = (translated_fields or {}).get("origin_summary") or orig.get("summary") or ""
 
     lines = [
-        f"<b>🕸 Origin Tracing · <code>{esc(cid)}</code></b>",
-        f"“{esc(str(brief.get('claim') or '')[:140])}”",
-        "",
-        f"• <b>Earliest Recorded Source:</b> {esc(orig.get('source') or 'No outlet recorded')}",
-        f"• <b>First Observed:</b> {esc(orig.get('first_seen') or 'Not timestamped')}",
-        f"• <b>Observed Outlets:</b> {_fmt_num(orig.get('outlet_count', len(timeline)))}",
-        f"• <b>Origin Confidence:</b> {_fmt_pct(orig.get('confidence'), scale_100=True)}",
+        f"<b>🕸 Origin · <code>{esc(cid)}</code></b>",
+        f"Earliest: <b>{esc(orig.get('source') or 'None recorded')}</b> ({esc(str(orig.get('first_seen') or 'undated')[:10])}) · {_fmt_num(orig.get('outlet_count', len(timeline)))} outlets · {_fmt_pct(orig.get('confidence'), scale_100=True)}",
     ]
-
     if summary:
-        lines.append(f"\n<b>Provenance Assessment:</b>\n{esc(summary)}")
+        lines.append(esc(summary[:220]))
         if translated_fields and translated_fields.get("origin_summary"):
-            lines.append(f"<i>(Machine translation into {_lang_name(user_lang)})</i>")
+            lines.append(f"<i>({esc(_lang_name(user_lang))} translation)</i>")
 
     if timeline:
         lines.append("\n<b>Sightings Timeline:</b>")
-        for item in timeline[:10]:
+        for item in timeline[:5]:
             outlet = item.get("outlet") or item.get("platform") or "Outlet"
-            plat = item.get("platform") or ""
-            ts = str(item.get("published_at") or item.get("timestamp") or "undated")[:19]
+            ts = str(item.get("published_at") or item.get("timestamp") or "undated")[:10]
             url = _safe_http_url(str(item.get("url") or ""))
             link_part = f' (<a href="{esc(url)}">link</a>)' if url else ""
-            lines.append(f"• <code>{esc(ts)}</code> — <b>{esc(outlet)}</b> [{esc(plat)}]{link_part}")
+            lines.append(f"• <code>{esc(ts)}</code> {esc(outlet)}{link_part}")
     else:
-        lines.append("\n<i>No cross-platform outlet chain recorded beyond initial submission.</i>")
+        lines.append("<i>No cross-platform chain recorded yet.</i>")
 
     if aliases:
-        lines.append("\n<b>Merged Paraphrases:</b>")
-        for a in aliases[:4]:
-            lines.append(f"• “{esc(a)}”")
+        lines.append(f"<i>Aliases: {esc('; '.join(a[:60] for a in aliases[:2]))}</i>")
 
     return "\n".join(lines), _claim_action_keyboard(cid, "orig", user_lang)
 
@@ -526,23 +496,15 @@ def format_claim_spread(detail: dict[str, Any], *, user_lang: str = "en") -> tup
 
     risk_pct = _fmt_pct(spr.get("risk_score"), scale_100=True)
     lines = [
-        f"<b>📡 Spread Intelligence · <code>{esc(cid)}</code></b>",
-        f"“{esc(str(brief.get('claim') or '')[:140])}”",
-        "",
-        f"• <b>Propagation Risk Score:</b> <b>{risk_pct}</b>",
-        f"• <b>Reproduction Factor (R0):</b> {spr.get('r0', 'n/a')}",
-        f"• <b>Current Estimated Reach:</b> ~{_fmt_num(spr.get('current_reach', 0))}",
-        f"• <b>6h Projected (Uncontained):</b> ~{_fmt_num(spr.get('projected_6h_uncontained', 0))}",
-        f"• <b>6h Projected (Contained):</b> ~{_fmt_num(spr.get('projected_6h_contained', 0))} (-{spr.get('reduction_pct', 0)}%)",
-        f"• <b>Sighting Velocity:</b> {spr.get('velocity_outlets_per_day', 0)} outlets/day",
+        f"<b>📡 Spread · <code>{esc(cid)}</code></b>",
+        f"<b>Propagation Risk Score:</b> {risk_pct} · <b>R0:</b> {spr.get('r0', 'n/a')} · {spr.get('velocity_outlets_per_day', 0)}/day",
+        f"Reach: ~{_fmt_num(spr.get('current_reach', 0))} → 6h: ~{_fmt_num(spr.get('projected_6h_uncontained', 0))} (contained: ~{_fmt_num(spr.get('projected_6h_contained', 0))}, -{spr.get('reduction_pct', 0)}%)",
     ]
-
     if drivers:
-        lines.append("\n<b>Numeric Feature Drivers:</b>")
-        for drv in drivers[:6]:
+        lines.append("\n<b>Top Drivers:</b>")
+        for drv in drivers[:3]:
             lines.append(f"• {esc(drv)}")
 
-    lines.append("\n<i>Note: Heuristic feature model over observed platform proxies, not live impression telemetry.</i>")
     return "\n".join(lines), _claim_action_keyboard(cid, "spr", user_lang)
 
 
@@ -574,52 +536,41 @@ def format_claim_narrative(
     )
 
     lines = [
-        f"<b>🛡 Counter Narrative · <code>{esc(cid)}</code></b>",
-        f"“{esc(str(brief.get('claim') or '')[:140])}”",
-        f"Review Decision: <b>{esc(brief.get('review_status', 'pending'))}</b> · Format: <b>{esc(cur_mode.title())}</b>",
-        "",
+        f"<b>🛡 Counter Narrative · <code>{esc(cid)}</code></b> ({esc(cur_mode.title())} · {esc(brief.get('review_status', 'pending'))})",
         header,
     ]
     if status == "drafted" and evidence:
         if cur_mode == "social":
             short = (rebuttal[:237] + "…") if len(rebuttal) > 240 else rebuttal
-            lines.append(f"\n<b>Social Reply (≤240 chars):</b>\n{esc(short)}")
+            lines.append(f"<b>Social Reply (≤240 chars):</b>\n{esc(short)}")
         elif cur_mode == "sandwich":
             first_sent = (rebuttal.split(". ")[0].strip().rstrip(".") + ".") if rebuttal else ""
             lines.append(
-                "\n<b>Truth Sandwich:</b>\n"
-                f"1. <b>Verified Fact:</b> {esc(rebuttal)}\n"
-                f"2. <b>Myth Under Review:</b> “{esc(claim_txt)}”\n"
-                f"3. <b>Reinforcing Fact:</b> {esc(first_sent)}"
+                "<b>Truth Sandwich:</b>\n"
+                f"1. {esc(rebuttal[:260])}\n"
+                f"2. Myth: “{esc(claim_txt[:140])}”\n"
+                f"3. {esc(first_sent[:160])}"
             )
         elif cur_mode == "advisory":
             lines.append(
-                f"\n<b>Press / Moderation Advisory:</b>\n"
-                f"CLAIM: {esc(claim_txt)}\n"
-                f"CONTEXT: {esc(rebuttal)}\n"
-                "<i>Action: Interstitial warning recommended. Release logs locally only.</i>"
+                f"<b>Press / Moderation Advisory:</b>\n"
+                f"CLAIM: {esc(claim_txt[:140])}\n"
+                f"FACT: {esc(rebuttal[:260])}"
             )
         else:
-            lines.append(f"\n{esc(rebuttal)}")
+            lines.append(esc(rebuttal[:500]))
         if translated_fields:
-            lines.append(f"\n<i>(Machine translation into {_lang_name(user_lang)})</i>")
+            lines.append(f"<i>({esc(_lang_name(user_lang))} translation)</i>")
     else:
-        lines.append(
-            "\nTruthLens refused to generate a counter-narrative because no retrieved fact-check "
-            "sufficiently addressed this claim. Tap <b>🔄 Live Evidence</b> or add a source under Evidence Store."
-        )
+        lines.append("TruthLens refused to generate a counter-narrative (no matching fact-check yet).")
 
-    lines.append(f"\n<b>Retrieved Evidence Sources ({len(evidence)}):</b>")
-    if not evidence:
-        lines.append("<i>None matched cleanly.</i>")
-    else:
-        for i, item in enumerate(evidence[:5], 1):
-            pub = item.get("publisher") or "Evidence store"
-            stype = item.get("source_type") or ""
+    if evidence:
+        lines.append(f"\n<b>Sources ({len(evidence)}):</b>")
+        for i, item in enumerate(evidence[:3], 1):
+            pub = item.get("publisher") or "Source"
             url = _safe_http_url(str(item.get("url") or ""))
-            excerpt = str(item.get("excerpt") or "")[:200]
-            link_tag = f' — <a href="{esc(url)}">Source</a>' if url else ""
-            lines.append(f"{i}. <b>{esc(pub)}</b> ({esc(stype)}){link_tag}\n   <i>{esc(excerpt)}</i>")
+            link_tag = f' — <a href="{esc(url)}">link</a>' if url else ""
+            lines.append(f"{i}. <b>{esc(pub)}</b>{link_tag}")
 
     base_kb = _claim_action_keyboard(cid, "ev", user_lang)
     mode_row = [
@@ -1150,54 +1101,69 @@ def format_sources_and_status(sys_info: dict[str, Any]) -> tuple[str, dict]:
 
 def format_media_verification_result(out: dict[str, Any], *, user_lang: str = "en") -> tuple[str, dict]:
     if not out.get("ok"):
-        return f"⚠️ {esc(out.get('error', 'Media verification failed.'))}", {
+        return f"⚠️ {esc(out.get('error', 'Could not verify this file.'))}", {
             "inline_keyboard": [[{"text": "🏠 Menu", "callback_data": "menu:main"}]]
         }
+
     ex = out.get("extraction") or {}
     auth = str(ex.get("authenticity_status") or "uncertain")
-    auth_badge = {
-        "authentic": "🟢 Authentic / No Synthetic Cues",
-        "ai_generated_or_manipulated": "🚨 AI-Generated or Manipulated Cues",
-    }.get(auth, "🟡 Authenticity Uncertain")
-    kind = str(ex.get("input_kind") or "media").upper()
-    fname = str(ex.get("filename") or "uploaded file")
-    method = str(ex.get("extraction_method") or "extractor")
+    indicators = [str(x).strip() for x in (ex.get("ai_indicators") or []) if str(x).strip()]
     summary = str(ex.get("visual_and_audio_summary") or "").strip()
-    extracted_txt = str(ex.get("extracted_text") or "").strip()
-    indicators = ex.get("ai_indicators") or []
 
-    lines = [
-        f"<b>📤 Media / File Verification · {esc(kind)}</b>",
-        f"• <b>File:</b> <code>{esc(fname[:60])}</code> ({esc(method)})",
-        f"• <b>Forensic Check:</b> {auth_badge}",
-    ]
-    if indicators:
-        lines.append("• <b>Indicators:</b> " + esc("; ".join(str(x) for x in indicators[:4])))
-    if summary:
-        lines.append(f"\n<b>Extracted Context:</b>\n{esc(summary[:400])}")
-    if extracted_txt:
-        lines.append(f"\n<b>Extracted Text (snippet):</b>\n<i>{esc(extracted_txt[:420])}</i>")
+    def _short_desc(primary: str, fallback: str) -> str:
+        txt = (primary or fallback or "").strip().split("\n")[0].strip()
+        if len(txt) > 180:
+            txt = txt[:177].rstrip() + "..."
+        return txt
 
-    if out.get("dropped"):
-        lines.extend([
-            "",
-            "<b>✅ Verdict: Factual / Benign (Dropped at Claim Detector)</b>",
-            f"<b>Tested:</b> “{esc(out.get('claim_tested', ''))}”",
-            f"<b>Severity:</b> {out.get('severity', 1)}/10 · <b>Confidence:</b> {_fmt_pct(out.get('confidence'), scale_100=True)}",
-            f"<b>Reason:</b> {esc(out.get('drop_reason') or out.get('rationale') or 'No actionable misinformation claim found.')}",
-        ])
+    if auth == "ai_generated_or_manipulated":
+        verdict_line = "❌ <b>NO — False (AI-Generated or Manipulated)</b>"
+        desc = _short_desc(
+            "; ".join(indicators[:2]) if indicators else summary,
+            str(out.get("claim_tested") or ""),
+        )
+        lines = [verdict_line]
+        if desc:
+            lines.append(esc(desc))
+        cid = str(out.get("claim_id") or "")
+        if cid:
+            lines.append(f"<i>ID: <code>{esc(cid)}</code></i>")
+            return "\n".join(lines), _claim_action_keyboard(cid, "ov", user_lang)
         return "\n".join(lines), {
-            "inline_keyboard": [
-                [{"text": "📤 Upload Another", "callback_data": "act:upload"}, {"text": "🏠 Menu", "callback_data": "menu:main"}]
-            ]
+            "inline_keyboard": [[{"text": "📤 Check Another", "callback_data": "act:upload"}, {"text": "🏠 Menu", "callback_data": "menu:main"}]]
         }
 
+    if out.get("dropped"):
+        desc = _short_desc(
+            str(out.get("claim_tested") or ""),
+            summary or str(out.get("rationale") or "No false or misleading claims detected."),
+        )
+        lines = ["✅ <b>YES — Likely True</b>"]
+        if desc:
+            lines.append(esc(desc))
+        return "\n".join(lines), {
+            "inline_keyboard": [[{"text": "📤 Check Another", "callback_data": "act:upload"}, {"text": "🏠 Menu", "callback_data": "menu:main"}]]
+        }
+
+    # Flagged misinformation or high-severity review
     cid = str(out.get("claim_id") or "")
-    lines.extend([
-        "",
-        f"<b>🚩 Verdict:</b> <code>{esc(out.get('verdict', 'misinformation_flagged'))}</code> · ID: <code>{esc(cid)}</code>",
-        "Tap below to inspect full 4-agent results, Live Mode, or export PDF:",
-    ])
+    detail = out.get("detail") or {}
+    det = detail.get("detector") or {}
+    verdict_raw = str(out.get("verdict") or "misinformation_flagged")
+    verdict_line = (
+        "❌ <b>NO — False / Misleading</b>"
+        if verdict_raw == "misinformation_flagged"
+        else "⚠️ <b>NO / UNVERIFIED — Likely Misleading</b>"
+    )
+    desc = _short_desc(
+        str(det.get("rationale") or ""),
+        str((detail.get("brief") or {}).get("claim") or summary),
+    )
+    lines = [verdict_line]
+    if desc:
+        lines.append(esc(desc))
+    if cid:
+        lines.append(f"<i>ID: <code>{esc(cid)}</code></i>")
     return "\n".join(lines), _claim_action_keyboard(cid, "ov", user_lang)
 
 
@@ -1220,56 +1186,43 @@ def format_live_investigation(session: dict[str, Any], tab: str = "ov") -> tuple
     soc = buckets.get("unverified_social") or []
     gaps = buckets.get("missing_information") or []
 
-    mon_badge = "🟢 Monitoring ON" if monitoring else "⏸ Monitoring PAUSED"
-    formal_txt = "Completed" if formal.get("completed") else "Preliminary (formal pending)"
+    mon_badge = "🟢 ON" if monitoring else "⏸ PAUSED"
+    formal_txt = "Done" if formal.get("completed") else "Preliminary"
 
     lines = [
         f"<b>📡 Live Investigation · <code>{esc(sid)}</code></b>",
-        f"“{esc(headline)}”",
-        f"Status: <code>{esc(status)}</code> · {mon_badge} · Formal: <i>{esc(formal_txt)}</i>",
-        f"<i>Official: {len(off)} · Supporting: {len(sup)} · Contradicting: {len(con)} · Social: {len(soc)}</i>",
-        "",
+        f"“{esc(headline[:120])}”",
+        f"{mon_badge} · {esc(formal_txt)} · Off:{len(off)} Sup:{len(sup)} Con:{len(con)} Soc:{len(soc)}",
     ]
 
     if tab == "src":
-        lines.append(f"<b>Retrieved Live Sources ({len(findings)}):</b>")
+        lines.append(f"\n<b>Retrieved Live Sources ({len(findings)}):</b>")
         if not findings:
-            lines.append("<i>No live matching sources yet. Tap Refresh to poll feeds again.</i>")
+            lines.append("<i>No matches yet.</i>")
         else:
-            for i, f in enumerate(findings[:8], 1):
+            for i, f in enumerate(findings[:5], 1):
                 pub = f.get("publisher") or "Source"
-                fhead = str(f.get("headline") or "")[:110]
-                vcls = f.get("verification_classification") or f.get("source_category") or "news"
-                syn = " [syndicated]" if f.get("is_syndicated") else ""
+                fhead = str(f.get("headline") or "")[:90]
                 url = _safe_http_url(str(f.get("url") or ""))
-                lnk = f' · <a href="{esc(url)}">open</a>' if url else ""
-                lines.append(f"{i}. <b>{esc(pub)}</b> [{esc(vcls)}{syn}]{lnk}\n   {esc(fhead)}")
+                lnk = f' (<a href="{esc(url)}">open</a>)' if url else ""
+                lines.append(f"{i}. <b>{esc(pub)}</b>{lnk}: {esc(fhead)}")
     elif tab == "tl":
-        lines.append("<b>Live Investigation Timeline:</b>")
+        lines.append("\n<b>Timeline:</b>")
         if not timeline:
-            lines.append("<i>No timeline events recorded yet.</i>")
+            lines.append("<i>No events yet.</i>")
         else:
-            for ev in timeline[-10:]:
-                ts = str(ev.get("created_at") or ev.get("timestamp") or "")[:19]
-                title = ev.get("title") or ev.get("event_type") or ""
-                det = str(ev.get("detail") or "")[:110]
-                lines.append(f"• <code>{esc(ts)}</code> <b>{esc(title)}</b>\n  {esc(det)}")
+            for ev in timeline[-6:]:
+                ts = str(ev.get("created_at") or ev.get("timestamp") or "")[11:19]
+                lines.append(f"• <code>{esc(ts)}</code> {esc(ev.get('title') or ev.get('event_type') or '')}")
     else:
-        lines.append("<b>Evidence Buckets Summary:</b>")
         if off:
-            lines.append(f"• <b>Officially Confirmed ({len(off)}):</b> {esc(str(off[0].get('publisher', '')))} — {esc(str(off[0].get('headline', ''))[:100])}")
-        else:
-            lines.append("• <b>Officially Confirmed:</b> <i>None found yet</i>")
-        if sup:
-            lines.append(f"• <b>Supporting Reports ({len(sup)}):</b> {esc(str(sup[0].get('publisher', '')))} — {esc(str(sup[0].get('headline', ''))[:100])}")
+            lines.append(f"\n<b>Official:</b> {esc(str(off[0].get('publisher', '')))} — {esc(str(off[0].get('headline', ''))[:90])}")
         if con:
-            lines.append(f"• <b>Contradicting / Fact-Checks ({len(con)}):</b> {esc(str(con[0].get('publisher', '')))} — {esc(str(con[0].get('headline', ''))[:100])}")
-        if soc:
-            lines.append(f"• <b>Unverified Social/Video ({len(soc)}):</b> {esc(str(soc[0].get('publisher', '')))} — {esc(str(soc[0].get('headline', ''))[:100])}")
+            lines.append(f"<b>Contradicting:</b> {esc(str(con[0].get('publisher', '')))} — {esc(str(con[0].get('headline', ''))[:90])}")
+        if sup:
+            lines.append(f"<b>Supporting:</b> {esc(str(sup[0].get('publisher', '')))} — {esc(str(sup[0].get('headline', ''))[:90])}")
         if gaps:
-            lines.append("\n<b>Missing Information / Gaps:</b>")
-            for g in gaps[:4]:
-                lines.append(f"• {esc(g)}")
+            lines.append(f"<i>Gap: {esc(str(gaps[0])[:120])}</i>")
 
     rows: list[list[dict[str, str]]] = [
         [
