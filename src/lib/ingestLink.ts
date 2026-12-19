@@ -58,9 +58,9 @@ export function localToIso(value: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
-/** What the form needs before it can be sent: the claim text, a link, or both. */
+/** What the form needs before it can be sent: both the claim text and a valid link. */
 export function canSubmit(claimText: string, link: string): boolean {
-  return Boolean((claimText ?? '').trim() || detectLink(link));
+  return Boolean((claimText ?? '').trim() && detectLink(link));
 }
 
 /** Plain-language summary of where a claim was traced to, for the confirmation toast. */
