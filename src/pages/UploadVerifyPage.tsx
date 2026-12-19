@@ -6,12 +6,14 @@ import type { MediaVerificationResponse } from '../services/uploadVerifier';
 import { useLanguage } from '../context/LanguageContext';
 
 interface UploadVerifyPageProps {
+  canEdit?: boolean;
   onIncidentStored: (incident?: IncidentClaim | null) => void;
   setCurrentIncidentId: (id: string) => void;
   setPage: (page: MainAppPage) => void;
 }
 
 export const UploadVerifyPage: React.FC<UploadVerifyPageProps> = ({
+  canEdit = true,
   onIncidentStored,
   setCurrentIncidentId,
   setPage,
@@ -27,15 +29,21 @@ export const UploadVerifyPage: React.FC<UploadVerifyPageProps> = ({
         )}
       />
 
-      <MediaUploadVerifier
-        onResult={(_res: MediaVerificationResponse, incident) => {
-          onIncidentStored(incident ?? null);
-        }}
-        onInspectIncident={(claimId, targetPage) => {
-          setCurrentIncidentId(claimId);
-          setPage(targetPage);
-        }}
-      />
+      {!canEdit ? (
+        <div className="premium-card p-6 text-sm text-amber-400">
+          {tr('Your role has view-only permission for Media & File Upload.')}
+        </div>
+      ) : (
+        <MediaUploadVerifier
+          onResult={(_res: MediaVerificationResponse, incident) => {
+            onIncidentStored(incident ?? null);
+          }}
+          onInspectIncident={(claimId, targetPage) => {
+            setCurrentIncidentId(claimId);
+            setPage(targetPage);
+          }}
+        />
+      )}
     </div>
   );
 };

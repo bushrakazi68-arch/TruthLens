@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FileText,
   Loader2,
   Pencil,
   Plus,
@@ -17,7 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { AuthUser, MainAppPage, UnclaimedNewsItem } from '../types';
+import type { AuthUser, FeaturePermissionMode, MainAppPage, RoleDefinition, UnclaimedNewsItem, WebsiteFeatureInfo } from '../types';
 import { AdminUnclaimedNewsPanel } from '../components/AdminUnclaimedNewsPanel';
 
 interface AdminPageProps {
@@ -34,21 +35,22 @@ interface AdminActionOption {
   label: string;
 }
 
-interface WebsiteFeature {
-  id: string;
-  label: string;
-  description: string;
-}
-
-interface CustomRole {
-  id: string;
-  name: string;
-  features: string[];
-  created_at: number;
-}
+type WebsiteFeature = WebsiteFeatureInfo;
+type CustomRole = RoleDefinition;
 
 type UserFilter = 'all' | 'unverified_pros' | 'verified_pros' | 'citizens' | 'suspended';
-type AdminPanelView = 'users' | 'create_role' | 'unclaimed_news';
+type AdminPanelView = 'users' | 'create_role' | 'unclaimed_news' | 'audit_logs';
+
+interface AuditLogEntry {
+  id: string;
+  timestamp: number;
+  actor: string;
+  role: string;
+  action: string;
+  target: string;
+  details: string;
+  ip?: string;
+}
 
 function formatTimestamp(epoch?: number): string {
   if (!epoch || epoch <= 0) return '—';
@@ -77,6 +79,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
 
   const [panelView, setPanelView] = useState<AdminPanelView>('users');
   const [unclaimedItems, setUnclaimedItems] = useState<UnclaimedNewsItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditQuery, setAuditQuery] = useState('');
+  const [loadingAudit, setLoadingAudit] = useState(false);
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [actions, setActions] = useState<AdminActionOption[]>([]);
   const [roles, setRoles] = useState<CustomRole[]>([]);
@@ -96,6 +101,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [roleName, setRoleName] = useState('');
   const [selectedFeatures, setSelectedFeatures] = useState<string[]>([]);
+  const [featurePermissions, setFeaturePermissions] = useState<Record<string, FeaturePermissionMode>>({});
+  const [requiresVerification, setRequiresVerification] = useState(false);
+  const [bulkPermissionAction, setBulkPermissionAction] = useState<string>('');
   const [savingRole, setSavingRole] = useState(false);
   const [roleError, setRoleError] = useState('');
 
@@ -195,6 +203,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
     }
   };
 
+  const fetchAuditLogs = async (query = auditQuery) => {
+    setLoadingAudit(true);
+    try {
+      const qs = new URLSearchParams({ limit: '200' });
+      if (query.trim()) qs.set('q', query.trim());
+      const res = await fetch(`/api/admin/audit-logs?${qs.toString()}`, { credentials: 'include' });
+      if (res.status === 401) {
+        setAdmin(null);
+        setAdminExpiresAt(null);
+        setLoginError('Admin session expired. Please log in again.');
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.logs)) {
+        setAuditLogs(data.logs as AuditLogEntry[]);
+      }
+    } catch {
+      setFeedback({ kind: 'error', text: 'Unable to load audit logs.' });
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
@@ -263,9 +294,51 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
   };
 
   const toggleFeature = (featureId: string) => {
-    setSelectedFeatures((prev) =>
-      prev.includes(featureId) ? prev.filter((f) => f !== featureId) : [...prev, featureId],
-    );
+    setSelectedFeatures((prev) => {
+      const exists = prev.includes(featureId);
+      if (exists) {
+        return prev.filter((f) => f !== featureId);
+      }
+      setFeaturePermissions((curr) =>
+        curr[featureId] ? curr : { ...curr, [featureId]: 'view_edit' },
+      );
+      return [...prev, featureId];
+    });
+  };
+
+  const setIndividualFeaturePermission = (featureId: string, mode: FeaturePermissionMode) => {
+    setFeaturePermissions((curr) => ({ ...curr, [featureId]: mode }));
+    setSelectedFeatures((prev) => (prev.includes(featureId) ? prev : [...prev, featureId]));
+  };
+
+  const handleApplyPermissionAction = () => {
+    setRoleError('');
+    if (!bulkPermissionAction) {
+      setRoleError('Select a permission option from the Permission dropdown first.');
+      return;
+    }
+    const [mode, scope] = bulkPermissionAction.split(':') as [FeaturePermissionMode, 'all' | 'selected'];
+    if (scope === 'all') {
+      const allIds = availableFeatures.map((f) => f.id);
+      const nextPerms: Record<string, FeaturePermissionMode> = {};
+      allIds.forEach((fid) => {
+        nextPerms[fid] = mode;
+      });
+      setSelectedFeatures(allIds);
+      setFeaturePermissions((curr) => ({ ...curr, ...nextPerms }));
+      return;
+    }
+    if (selectedFeatures.length === 0) {
+      setRoleError('Check one or more individual features below first, or select an "All features" option.');
+      return;
+    }
+    setFeaturePermissions((curr) => {
+      const next = { ...curr };
+      selectedFeatures.forEach((fid) => {
+        next[fid] = mode;
+      });
+      return next;
+    });
   };
 
   const openCreateRoleForm = () => {
@@ -273,6 +346,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
     setEditingRoleId(null);
     setRoleName('');
     setSelectedFeatures([]);
+    setFeaturePermissions({});
+    setRequiresVerification(false);
+    setBulkPermissionAction('');
     setPanelView('create_role');
   };
 
@@ -280,7 +356,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
     setRoleError('');
     setEditingRoleId(r.id);
     setRoleName(r.name);
-    setSelectedFeatures(Array.isArray(r.features) ? [...r.features] : []);
+    const feats = Array.isArray(r.features) ? [...r.features] : [];
+    const nextPerms: Record<string, FeaturePermissionMode> = {};
+    feats.forEach((fid) => {
+      nextPerms[fid] = r.feature_permissions?.[fid] === 'view' ? 'view' : 'view_edit';
+    });
+    setSelectedFeatures(feats);
+    setFeaturePermissions(nextPerms);
+    setRequiresVerification(Boolean(r.requires_verification || r.id === 'role_professional_journalist'));
+    setBulkPermissionAction('');
     setPanelView('create_role');
   };
 
@@ -295,6 +379,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
       setRoleError('Select at least one website feature for this role.');
       return;
     }
+    const payloadPermissions: Record<string, FeaturePermissionMode> = {};
+    selectedFeatures.forEach((fid) => {
+      payloadPermissions[fid] = featurePermissions[fid] === 'view' ? 'view' : 'view_edit';
+    });
     setSavingRole(true);
     try {
       const endpoint = editingRoleId
@@ -305,7 +393,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
         method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: roleName.trim(), features: selectedFeatures }),
+        body: JSON.stringify({
+          name: roleName.trim(),
+          features: selectedFeatures,
+          feature_permissions: payloadPermissions,
+          requires_verification: requiresVerification,
+        }),
       });
       if (res.status === 401) {
         setAdmin(null);
@@ -325,6 +418,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
       setEditingRoleId(null);
       setRoleName('');
       setSelectedFeatures([]);
+      setFeaturePermissions({});
+      setRequiresVerification(false);
+      setBulkPermissionAction('');
       setPanelView('users');
       setFeedback({
         kind: 'success',
@@ -739,7 +835,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                           title="Select this role in Action dropdown"
                         >
                           <div className="font-medium text-[#205067] truncate">{r.name}</div>
-                          <div className="text-[11px] text-[#777777]">{r.features.length} features</div>
+                          <div className="text-[11px] text-[#777777]">
+                            {r.features.length} features
+                            {r.feature_permissions
+                              ? ` · ${r.features.filter((fid) => r.feature_permissions?.[fid] === 'view').length} view-only`
+                              : ''}
+                          </div>
                         </button>
                         <button
                           type="button"
@@ -792,13 +893,109 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                   {unclaimedItems.filter((i) => i.status === 'unclaimed').length}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelView('audit_logs');
+                  void fetchAuditLogs();
+                }}
+                className={`w-full px-3.5 py-2.5 flex items-center justify-between text-left text-[13px] cursor-pointer transition-colors ${
+                  panelView === 'audit_logs'
+                    ? 'bg-[#edf5f9] font-semibold text-[#205067]'
+                    : 'hover:bg-[#f6f6f6] text-[#447e9b]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#417690]" />
+                  <span>Audit Log</span>
+                </span>
+              </button>
             </div>
           </div>
         </aside>
 
-        {/* Main Right Panel: "Create Role", "Unclaimed News Review", or "Select user to change" Table */}
+        {/* Main Right Panel: "Create Role", "Unclaimed News Review", "Audit Log", or "Select user to change" Table */}
         <section className="lg:col-span-9 space-y-4 min-w-0">
-          {panelView === 'unclaimed_news' ? (
+          {panelView === 'audit_logs' ? (
+            <div className="bg-white border border-[#e2e2e2] rounded overflow-hidden">
+              <div className="bg-[#417690] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <h1 className="text-[16px] font-medium">System Audit Log</h1>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={auditQuery}
+                      onChange={(e) => setAuditQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void fetchAuditLogs(auditQuery);
+                      }}
+                      placeholder="Filter actor, action, role..."
+                      className="px-2.5 py-1 pl-7 rounded text-[12px] text-[#111111] bg-white focus:outline-none"
+                    />
+                    <Search className="w-3.5 h-3.5 text-[#777777] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void fetchAuditLogs(auditQuery)}
+                    disabled={loadingAudit}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#205067] hover:bg-[#16394a] text-[12px] text-white cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[12.5px]">
+                  <thead className="bg-[#f8f8f8] border-b border-[#e2e2e2] text-[#555555] uppercase text-[11px]">
+                    <tr>
+                      <th className="py-2 px-3">Time</th>
+                      <th className="py-2 px-3">Actor</th>
+                      <th className="py-2 px-3">Role</th>
+                      <th className="py-2 px-3">Action</th>
+                      <th className="py-2 px-3">Target</th>
+                      <th className="py-2 px-3">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eeeeee]">
+                    {loadingAudit && auditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-[#777777]">
+                          Loading audit events...
+                        </td>
+                      </tr>
+                    ) : auditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-[#777777]">
+                          No audit events recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      auditLogs.map((log) => (
+                        <tr key={log.id} className="hover:bg-[#f9fbfc]">
+                          <td className="py-2 px-3 whitespace-nowrap text-[#555555]">
+                            {formatTimestamp(log.timestamp)}
+                          </td>
+                          <td className="py-2 px-3 font-medium text-[#205067]">{log.actor}</td>
+                          <td className="py-2 px-3">
+                            <span className="px-2 py-0.5 rounded bg-[#edf5f9] border border-[#79aec8]/50 text-[#205067] text-[11px]">
+                              {log.role}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 font-mono-code text-[11.5px] text-[#333333]">
+                            {log.action}
+                          </td>
+                          <td className="py-2 px-3 text-[#444444]">{log.target || '—'}</td>
+                          <td className="py-2 px-3 text-[#555555]">{log.details || '—'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : panelView === 'unclaimed_news' ? (
             <AdminUnclaimedNewsPanel
               initialItems={unclaimedItems}
               onItemsUpdated={setUnclaimedItems}
@@ -837,18 +1034,50 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                   </div>
                 )}
 
-                <div className="space-y-1.5 max-w-md">
-                  <label htmlFor="role-name" className="block text-[13px] font-semibold text-[#333333]">
-                    Role name: *
-                  </label>
-                  <input
-                    id="role-name"
-                    type="text"
-                    value={roleName}
-                    onChange={(e) => setRoleName(e.target.value)}
-                    placeholder="e.g. Fact Reviewer, Bureau Editor"
-                    className="w-full px-3 py-2 border border-[#cccccc] rounded text-[14px] text-[#111111] bg-white focus:outline-none focus:border-[#417690]"
-                  />
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                  <div className="space-y-1.5 flex-1 min-w-[240px] max-w-md">
+                    <label htmlFor="role-name" className="block text-[13px] font-semibold text-[#333333]">
+                      Role name: *
+                    </label>
+                    <input
+                      id="role-name"
+                      type="text"
+                      value={roleName}
+                      onChange={(e) => setRoleName(e.target.value)}
+                      placeholder="e.g. Fact Reviewer, Bureau Editor"
+                      className="w-full px-3 py-2 border border-[#cccccc] rounded text-[14px] text-[#111111] bg-white focus:outline-none focus:border-[#417690]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="role-permission-action"
+                      className="block text-[13px] font-semibold text-[#333333]"
+                    >
+                      Permission:
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        id="role-permission-action"
+                        value={bulkPermissionAction}
+                        onChange={(e) => setBulkPermissionAction(e.target.value)}
+                        className="px-2.5 py-2 border border-[#cccccc] rounded bg-white text-[13px] text-[#111111] focus:outline-none focus:border-[#417690] cursor-pointer min-w-[250px]"
+                      >
+                        <option value="">---------</option>
+                        <option value="view:all">View only — All features</option>
+                        <option value="view_edit:all">View and edit only — All features</option>
+                        <option value="view:selected">View only — Individual selected features</option>
+                        <option value="view_edit:selected">View and edit only — Individual selected features</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleApplyPermissionAction}
+                        className="px-3.5 py-2 rounded border border-[#cccccc] bg-[#417690] hover:bg-[#205067] text-white text-[13px] font-medium cursor-pointer"
+                      >
+                        Go
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5">
@@ -858,13 +1087,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                         Website features & permissions: *
                       </div>
                       <p className="text-[12px] text-[#666666]">
-                        Check each feature users assigned this role can access on TruthLens.
+                        Check features and set View only or View and edit individually or via Permission above before saving.
                       </p>
                     </div>
                     <div className="flex items-center gap-2 text-[12px]">
                       <button
                         type="button"
-                        onClick={() => setSelectedFeatures(availableFeatures.map((f) => f.id))}
+                        onClick={() => {
+                          const allIds = availableFeatures.map((f) => f.id);
+                          setSelectedFeatures(allIds);
+                          setFeaturePermissions((curr) => {
+                            const next = { ...curr };
+                            allIds.forEach((fid) => {
+                              if (!next[fid]) next[fid] = 'view_edit';
+                            });
+                            return next;
+                          });
+                        }}
                         className="text-[#417690] hover:underline cursor-pointer"
                       >
                         Select all
@@ -883,30 +1122,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border border-[#e5e5e5] rounded p-3.5 bg-[#fafafa]">
                     {availableFeatures.map((feat) => {
                       const isChecked = selectedFeatures.includes(feat.id);
+                      const permMode: FeaturePermissionMode =
+                        featurePermissions[feat.id] === 'view' ? 'view' : 'view_edit';
                       return (
-                        <label
+                        <div
                           key={feat.id}
-                          className={`flex items-start gap-2.5 p-2.5 rounded border cursor-pointer transition-colors ${
+                          className={`flex items-start justify-between gap-2.5 p-2.5 rounded border transition-colors ${
                             isChecked
                               ? 'bg-[#edf5f9] border-[#79aec8]'
                               : 'bg-white border-[#e2e2e2] hover:border-[#cccccc]'
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleFeature(feat.id)}
-                            className="mt-0.5 cursor-pointer accent-[#417690]"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-medium text-[#222222]">{feat.label}</div>
-                            <div className="text-[11.5px] text-[#666666]">{feat.description}</div>
-                          </div>
-                        </label>
+                          <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleFeature(feat.id)}
+                              className="mt-0.5 cursor-pointer accent-[#417690]"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-medium text-[#222222]">{feat.label}</div>
+                              <div className="text-[11.5px] text-[#666666]">{feat.description}</div>
+                            </div>
+                          </label>
+                          <select
+                            aria-label={`${feat.label} permission`}
+                            value={permMode}
+                            onChange={(e) =>
+                              setIndividualFeaturePermission(
+                                feat.id,
+                                e.target.value as FeaturePermissionMode,
+                              )
+                            }
+                            className={`shrink-0 px-2 py-1 rounded border text-[11.5px] font-medium focus:outline-none focus:border-[#417690] cursor-pointer ${
+                              isChecked
+                                ? permMode === 'view'
+                                  ? 'bg-[#fff8e1] border-[#e0b84c] text-[#6b4f00]'
+                                  : 'bg-white border-[#79aec8] text-[#205067]'
+                                : 'bg-[#f4f4f4] border-[#dddddd] text-[#888888]'
+                            }`}
+                          >
+                            <option value="view">View only</option>
+                            <option value="view_edit">View and edit</option>
+                          </select>
+                        </div>
                       );
                     })}
                   </div>
                 </div>
+
+                <label className="flex items-center gap-2.5 px-3 py-2.5 rounded border border-[#e5e5e5] bg-[#fafafa] text-[13px] text-[#333333] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={requiresVerification}
+                    onChange={(e) => setRequiresVerification(e.target.checked)}
+                    className="accent-[#417690] cursor-pointer"
+                  />
+                  <span>
+                    Require journalist verification details (ID card photo, phone, location, profession, workplace) on manual signup &amp; Google login
+                  </span>
+                </label>
 
                 <div className="pt-3 border-t border-[#eeeeee] flex items-center justify-end gap-3">
                   <button
@@ -1258,14 +1533,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                 <div>
                   <div className="text-[11px] uppercase text-[#777777] mb-1">Granted Role Features</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {inspectedUser.allowed_features.map((f) => (
-                      <span
-                        key={f}
-                        className="px-2 py-0.5 rounded bg-[#edf5f9] border border-[#79aec8]/50 text-[#205067] text-[11.5px]"
-                      >
-                        {availableFeatures.find((af) => af.id === f)?.label || f}
-                      </span>
-                    ))}
+                    {inspectedUser.allowed_features.map((f) => {
+                      const mode = inspectedUser.feature_permissions?.[f] === 'view' ? 'View only' : 'View & edit';
+                      return (
+                        <span
+                          key={f}
+                          className="px-2 py-0.5 rounded bg-[#edf5f9] border border-[#79aec8]/50 text-[#205067] text-[11.5px]"
+                        >
+                          {availableFeatures.find((af) => af.id === f)?.label || f} · {mode}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}

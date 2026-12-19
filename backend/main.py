@@ -8,7 +8,8 @@ try:
 except Exception:
     pass
 
-from fastapi import FastAPI, BackgroundTasks, HTTPException
+from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from agents.narrative_drafter import draft_narrative
 from agents.claim_detector import DetectorUnavailable, detect_claim
@@ -69,6 +70,7 @@ from telegram_bot import (
     telegram_router,
 )
 from auth_routes import router as auth_router, admin_router
+import security as sec_svc
 from review_queue_routes import (
     admin_review_router,
     user_router as review_queue_user_router,
@@ -202,6 +204,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+sec_svc.install_log_redaction()
+app.middleware("http")(sec_svc.rate_limit_middleware)
+
+
+@app.exception_handler(Exception)
+async def safe_global_exception_handler(_request: Request, exc: Exception):
+    import logging
+    logging.getLogger("truthlens.security").error("Unhandled server error: %s", type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected internal error occurred. Please try again."},
+    )
 
 # ─── Health Check ────────────────────────────────────────────
 app.include_router(voice_router)
@@ -469,8 +484,19 @@ def get_evidence(limit: int = 1000):
 
 
 @app.post("/api/evidence")
-def add_evidence(text: str, doc_id: str = "", url: str = "", publisher: str = "", domain: str = ""):
+def add_evidence(
+    request: Request,
+    response: Response,
+    text: str,
+    doc_id: str = "",
+    url: str = "",
+    publisher: str = "",
+    domain: str = "",
+):
     """Index a piece of evidence a person typed in (optionally with its source link)."""
+    actor = sec_svc.require_feature_access(
+        request, response, "evidence_review", require_edit=True, allow_anonymous=True
+    )
     text = text.strip()
     if not text:
         return {"ok": False, "error": "text is required"}
@@ -484,6 +510,14 @@ def add_evidence(text: str, doc_id: str = "", url: str = "", publisher: str = ""
         language=detect_language(text),
         fetched_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         origin="manual",
+    )
+    sec_svc.record_system_audit(
+        actor=(actor or {}).get("email") or (actor or {}).get("name") or "anonymous",
+        role=(actor or {}).get("role") or "anonymous",
+        action="evidence.create",
+        target=new_id,
+        details=f"Indexed evidence document ({len(text)} chars)",
+        ip=sec_svc.client_ip_from_request(request),
     )
     return {"ok": True, "id": new_id, "count": count_documents()}
 
@@ -612,7 +646,12 @@ def refresh_all_evidence_status():
 
 # ─── Publish an approved counter-narrative ───────────────────
 @app.post("/api/claims/{claim_id}/publish")
-def publish_narrative(claim_id: str, channel: str = "internal_register"):
+def publish_narrative(
+    claim_id: str,
+    request: Request,
+    response: Response,
+    channel: str = "internal_register",
+):
     """
     Record that a reviewer released this counter-narrative.
 
@@ -622,6 +661,9 @@ def publish_narrative(claim_id: str, channel: str = "internal_register"):
     channel (PIB Fact Check, X Community Notes, a public page) is a
     separate, deliberate step.
     """
+    actor = sec_svc.require_feature_access(
+        request, response, "counter_narrative", require_edit=True, allow_anonymous=True
+    )
     claim_text = claim_id
     existing = [c for c in list_claims(limit=300) if c.get("id") == claim_id]
     if existing:
@@ -637,6 +679,14 @@ def publish_narrative(claim_id: str, channel: str = "internal_register"):
         "narrative_published",
         f"Counter-narrative released to '{channel}' by a reviewer. "
         "Recorded locally; no external submission was made.",
+    )
+    sec_svc.record_system_audit(
+        actor=(actor or {}).get("email") or (actor or {}).get("name") or "reviewer",
+        role=(actor or {}).get("role") or "anonymous",
+        action="claim.publish",
+        target=claim_id,
+        details=f"Published counter-narrative to channel '{channel}'",
+        ip=sec_svc.client_ip_from_request(request),
     )
     return {
         "ok": True,
@@ -1137,13 +1187,28 @@ def draft_claim_narrative(claim: str):
 
 # ─── Human review endpoints ───────────────────────────────────
 @app.post("/api/claims/{claim_id}/review")
-def review_claim(claim_id: str, approved: bool):
+def review_claim(claim_id: str, approved: bool, request: Request, response: Response):
+    actor = sec_svc.require_feature_access(
+        request,
+        response,
+        ("human_review", "counter_narrative"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     status = "approved" if approved else "rejected"
     save_review(claim_id, approved)
     create_audit_event(
         claim_id,
         "review_approved" if approved else "review_rejected",
         "Human reviewer approved the claim" if approved else "Human reviewer rejected the claim"
+    )
+    sec_svc.record_system_audit(
+        actor=(actor or {}).get("email") or (actor or {}).get("name") or "reviewer",
+        role=(actor or {}).get("role") or "anonymous",
+        action="claim.review",
+        target=claim_id,
+        details=f"Reviewer marked claim as {status}",
+        ip=sec_svc.client_ip_from_request(request),
     )
     return {
         "claim_id": claim_id,

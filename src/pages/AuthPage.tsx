@@ -4,20 +4,23 @@ import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
-  Briefcase,
-  Building2,
   Eye,
   EyeOff,
   Loader2,
   Mail,
-  MapPin,
-  Phone,
-  Upload,
-  X,
 } from 'lucide-react';
-import type { AuthUser, MainAppPage } from '../types';
+import {
+  type AuthUser,
+  type MainAppPage,
+  type RoleDefinition,
+} from '../types';
 import { TruthLensEyeMark } from '../components/GlassIcons3D';
 import { LanguageDropdown } from '../components/LanguageDropdown';
+import {
+  JournalistCredentialsFields,
+  validateJournalistForm,
+  type JournalistFormState,
+} from '../components/JournalistCredentialsFields';
 import { useLanguage } from '../context/LanguageContext';
 
 interface AuthPageProps {
@@ -47,40 +50,6 @@ const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }
   </svg>
 );
 
-async function compressIdCardImage(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose an image file (JPG, PNG, or WEBP).');
-  }
-  const rawUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read the selected image.'));
-    reader.readAsDataURL(file);
-  });
-  if (rawUrl.length <= 280_000) {
-    return rawUrl;
-  }
-  return new Promise<string>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxEdge = 760;
-      const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Could not process the uploaded image.'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.8));
-    };
-    img.onerror = () => reject(new Error('Unsupported image format.'));
-    img.src = rawUrl;
-  });
-}
-
 export const AuthPage: React.FC<AuthPageProps> = ({
   initialError = '',
   onAuthenticated,
@@ -90,19 +59,41 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [organization, setOrganization] = useState('');
-  const [profession, setProfession] = useState('');
-  const [location, setLocation] = useState('');
-  const [isJournalist, setIsJournalist] = useState(false);
-  const [idCardPhoto, setIdCardPhoto] = useState('');
-  const [idCardFileName, setIdCardFileName] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [availableRoles, setAvailableRoles] = useState<RoleDefinition[]>([
+    {
+      id: 'role_general_citizen',
+      name: 'General Citizen',
+      features: ['dashboard', 'live_claims', 'investigation', 'evidence_review', 'submit_claim', 'upload_verify', 'voice_ai', 'profile'],
+      requires_verification: false,
+    },
+    {
+      id: 'role_professional_journalist',
+      name: 'Professional Journalist',
+      features: ['dashboard', 'live_claims', 'investigation', 'spread_intelligence', 'evidence_review', 'human_review', 'counter_narrative', 'submit_claim', 'upload_verify', 'voice_ai', 'pull_live', 'profile'],
+      requires_verification: true,
+    },
+  ]);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>('role_general_citizen');
+  const [journalistForm, setJournalistForm] = useState<JournalistFormState>({
+    idCardPhoto: '',
+    idCardFileName: '',
+    phoneNumber: '',
+    location: '',
+    profession: '',
+    organization: '',
+  });
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState(initialError);
+
+  const selectedRole =
+    availableRoles.find((r) => r.id === selectedRoleId) || availableRoles[0];
+  const needsVerification = Boolean(
+    selectedRole?.requires_verification || selectedRole?.id === 'role_professional_journalist',
+  );
 
   useEffect(() => {
     if (initialError) setError(initialError);
@@ -119,22 +110,24 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       .catch(() => setGoogleEnabled(false));
   }, []);
 
+  useEffect(() => {
+    if (mode !== 'register') return;
+    fetch('/api/auth/roles', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.roles) && data.roles.length > 0) {
+          setAvailableRoles(data.roles as RoleDefinition[]);
+          setSelectedRoleId((curr) =>
+            data.roles.some((r: RoleDefinition) => r.id === curr) ? curr : data.roles[0].id,
+          );
+        }
+      })
+      .catch(() => {});
+  }, [mode]);
+
   const switchMode = (nextMode: 'signin' | 'register') => {
     setMode(nextMode);
     setError('');
-  };
-
-  const handleIdCardChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError('');
-    try {
-      const encoded = await compressIdCardImage(file);
-      setIdCardPhoto(encoded);
-      setIdCardFileName(file.name);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tr('Could not load ID card photo.'));
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -152,25 +145,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         setError(tr('Please enter your full name (at least 2 characters).'));
         return;
       }
-      if (isJournalist) {
-        if (!idCardPhoto) {
-          setError(tr('Please upload your ID card photo.'));
-          return;
-        }
-        if (phoneNumber.trim().length < 7) {
-          setError(tr('Please enter a valid phone number.'));
-          return;
-        }
-        if (location.trim().length < 2) {
-          setError(tr('Please enter your location (city or state).'));
-          return;
-        }
-        if (profession.trim().length < 2) {
-          setError(tr('Please enter your profession (e.g. Investigative Reporter).'));
-          return;
-        }
-        if (organization.trim().length < 2) {
-          setError(tr('Please enter your workplace or organization.'));
+      if (needsVerification) {
+        const jErr = validateJournalistForm(journalistForm, tr);
+        if (jErr) {
+          setError(jErr);
           return;
         }
       }
@@ -193,12 +171,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               name: name.trim(),
               email: cleanEmail,
               password,
-              is_journalist: isJournalist,
-              id_card_photo: isJournalist ? idCardPhoto : '',
-              phone_number: isJournalist ? phoneNumber.trim() : '',
-              location: isJournalist ? location.trim() : '',
-              profession: isJournalist ? profession.trim() : '',
-              organization: isJournalist ? organization.trim() : '',
+              role_id: selectedRole?.id || '',
+              is_journalist: needsVerification,
+              id_card_photo: needsVerification ? journalistForm.idCardPhoto : '',
+              phone_number: needsVerification ? journalistForm.phoneNumber.trim() : '',
+              location: needsVerification ? journalistForm.location.trim() : '',
+              profession: needsVerification ? journalistForm.profession.trim() : '',
+              organization: needsVerification ? journalistForm.organization.trim() : '',
             }
           : { email: cleanEmail, password };
 
@@ -387,171 +366,39 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         />
                       </div>
 
-                      {/* Journalist Verification Toggle */}
+                      {/* Dynamic Role Selector synced live from Admin Panel */}
                       <div className="rounded-xl border border-[var(--ln-line-strong)] bg-[var(--ln-panel)] p-3.5 space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--ln-heading)] flex items-center gap-1.5">
-                              <BadgeCheck className="w-4 h-4 text-[var(--ln-accent)] shrink-0" />
-                              <span>{tr('Register as a Journalist')}</span>
-                            </div>
-                            <p className="text-[11.5px] text-[var(--ln-muted)] mt-0.5">
-                              {isJournalist
-                                ? tr('Grants Professional Journalist access right away; credentials also go to Admin for profession badge approval.')
-                                : tr('Default account grants immediate General Citizen access.')}
-                            </p>
-                          </div>
-
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={isJournalist}
-                            aria-label="Register as a journalist"
-                            onClick={() => {
-                              setIsJournalist((prev) => !prev);
+                        <div className="space-y-1.5">
+                          <label htmlFor="auth-role-select" className="text-[13px] font-semibold text-[var(--ln-heading)] flex items-center gap-1.5">
+                            <BadgeCheck className="w-4 h-4 text-[var(--ln-accent)] shrink-0" />
+                            <span>{tr('Select Account Role')}</span>
+                          </label>
+                          <select
+                            id="auth-role-select"
+                            value={selectedRole?.id || ''}
+                            onChange={(e) => {
+                              setSelectedRoleId(e.target.value);
                               setError('');
                             }}
-                            className={`relative w-12 h-6 rounded-full border transition-colors cursor-pointer flex items-center px-1 shrink-0 ${
-                              isJournalist
-                                ? 'bg-[var(--accent-primary)]/25 border-[var(--accent-primary)] justify-end'
-                                : 'bg-black/20 border-[var(--ln-line-strong)] justify-start'
-                            }`}
+                            className="w-full px-3 py-2.5 rounded-lg bg-[var(--ln-bar)] border border-[var(--ln-line-strong)] text-[13.5px] font-medium text-[var(--ln-heading)] focus:outline-none focus:border-[#14E6B8] cursor-pointer"
                           >
-                            <span
-                              className={`w-4 h-4 rounded-full transition-colors ${
-                                isJournalist ? 'bg-[var(--accent-primary)]' : 'bg-[var(--ln-muted)]'
-                              }`}
-                            />
-                          </button>
+                            {availableRoles.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
-                        {isJournalist && (
-                          <div className="pt-3 border-t border-[var(--ln-line)] space-y-3.5">
-                            {/* 1. ID Card Photo Upload */}
-                            <div className="space-y-1.5">
-                              <label htmlFor="auth-id-photo" className="block text-[12px] font-medium text-[var(--ln-strong)]">
-                                {tr('ID Card Photo')} *
-                              </label>
-                              {idCardPhoto ? (
-                                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <img
-                                      src={idCardPhoto}
-                                      alt="Uploaded ID card"
-                                      className="w-12 h-9 rounded object-cover border border-[var(--ln-line-strong)] shrink-0"
-                                    />
-                                    <div className="min-w-0">
-                                      <div className="text-[12.5px] font-medium text-[var(--ln-heading)] truncate">
-                                        {idCardFileName || tr('ID card uploaded')}
-                                      </div>
-                                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                                        {tr('Attached for admin review')}
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setIdCardPhoto('');
-                                      setIdCardFileName('');
-                                    }}
-                                    className="p-1 text-[var(--ln-muted)] hover:text-rose-400 cursor-pointer"
-                                    aria-label="Remove ID card photo"
-                                  >
-                                    <X className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <label
-                                  htmlFor="auth-id-photo"
-                                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-lg border border-dashed border-[var(--ln-line-strong)] hover:border-[var(--accent-primary)] text-[13px] text-[var(--ln-body)] hover:text-[var(--ln-heading)] cursor-pointer transition-colors"
-                                >
-                                  <Upload className="w-4 h-4 text-[var(--ln-accent)]" />
-                                  <span>{tr('Upload Press / Workplace ID card photo')}</span>
-                                  <input
-                                    id="auth-id-photo"
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={handleIdCardChange}
-                                    className="sr-only"
-                                  />
-                                </label>
-                              )}
-                            </div>
+                        {needsVerification && (
+                          <div className="pt-3 border-t border-[var(--ln-line)]">
+                            <JournalistCredentialsFields
+                              idPrefix="auth"
+                              value={journalistForm}
+                              onChange={(patch) => setJournalistForm((prev) => ({ ...prev, ...patch }))}
+                              onError={setError}
+                            />
 
-                            {/* 2 & 3. Phone Number + Location */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <label htmlFor="auth-phone" className="block text-[12px] font-medium text-[var(--ln-strong)]">
-                                  {tr('Phone Number')} *
-                                </label>
-                                <div className="relative">
-                                  <input
-                                    id="auth-phone"
-                                    type="tel"
-                                    value={phoneNumber}
-                                    onChange={(e) => setPhoneNumber(e.target.value)}
-                                    placeholder="+91 98765 43210"
-                                    className="w-full px-3 py-2 pl-9 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[13.5px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-                                  />
-                                  <Phone className="w-3.5 h-3.5 text-[var(--ln-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                </div>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label htmlFor="auth-location" className="block text-[12px] font-medium text-[var(--ln-strong)]">
-                                  {tr('Location')} *
-                                </label>
-                                <div className="relative">
-                                  <input
-                                    id="auth-location"
-                                    type="text"
-                                    value={location}
-                                    onChange={(e) => setLocation(e.target.value)}
-                                    placeholder={tr('e.g. Mumbai, Maharashtra')}
-                                    className="w-full px-3 py-2 pl-9 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[13.5px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-                                  />
-                                  <MapPin className="w-3.5 h-3.5 text-[var(--ln-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* 4 & 5. Profession + Workplace / Organization */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <label htmlFor="auth-profession" className="block text-[12px] font-medium text-[var(--ln-strong)]">
-                                  {tr('Profession')} *
-                                </label>
-                                <div className="relative">
-                                  <input
-                                    id="auth-profession"
-                                    type="text"
-                                    value={profession}
-                                    onChange={(e) => setProfession(e.target.value)}
-                                    placeholder={tr('e.g. Investigative Reporter')}
-                                    className="w-full px-3 py-2 pl-9 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[13.5px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-                                  />
-                                  <Briefcase className="w-3.5 h-3.5 text-[var(--ln-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                </div>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label htmlFor="auth-org" className="block text-[12px] font-medium text-[var(--ln-strong)]">
-                                  {tr('Workplace or Organization')} *
-                                </label>
-                                <div className="relative">
-                                  <input
-                                    id="auth-org"
-                                    type="text"
-                                    value={organization}
-                                    onChange={(e) => setOrganization(e.target.value)}
-                                    placeholder={tr('e.g. PTI / News Desk')}
-                                    className="w-full px-3 py-2 pl-9 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[13.5px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-                                  />
-                                  <Building2 className="w-3.5 h-3.5 text-[var(--ln-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                </div>
-                              </div>
-                            </div>
                           </div>
                         )}
                       </div>
@@ -570,7 +417,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="name@organization.org"
-                        className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[14px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[14px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[#14E6B8] transition-colors"
                       />
                       <Mail className="w-4 h-4 text-[var(--ln-muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
@@ -666,27 +513,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     </>
                   )}
                 </p>
-
-                {mode === 'signin' && (
-                  <div className="rounded-xl border border-[#14E6B8]/30 bg-[#14E6B8]/8 px-3.5 py-2.5 text-[12px] text-[var(--ln-body)] flex items-start gap-2.5">
-                    <BadgeCheck className="w-4 h-4 text-[var(--ln-accent)] shrink-0 mt-0.5" />
-                    <div className="leading-snug">
-                      <span className="font-semibold text-[var(--ln-heading)]">{tr('Note:')} </span>
-                      {tr('To register as a journalist, click')}{' '}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          switchMode('register');
-                          setIsJournalist(true);
-                        }}
-                        className="font-semibold text-[var(--ln-accent)] hover:underline cursor-pointer"
-                      >
-                        {tr('Create account')}
-                      </button>{' '}
-                      {tr('and continue registration with the "Register as a Journalist" option enabled.')}
-                    </div>
-                  </div>
-                )}
               </div>
           </div>
         </div>

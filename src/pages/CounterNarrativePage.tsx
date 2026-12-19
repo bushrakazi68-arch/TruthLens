@@ -70,6 +70,7 @@ interface CounterNarrativePageProps {
   setCurrentIncidentId?: (id: string) => void;
   handleReviewDecision: (id: string, approved: boolean) => void;
   onRefreshClaimEvidence?: (id: string) => Promise<EvidenceRefreshResult | null>;
+  canEdit?: boolean;
   setPage?: (p: MainAppPage) => void;
 }
 
@@ -79,6 +80,7 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
   setCurrentIncidentId,
   handleReviewDecision,
   onRefreshClaimEvidence,
+  canEdit = true,
   setPage,
 }) => {
   const { tr } = useLanguage();
@@ -407,6 +409,10 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
                 {currentIncident.humanReview?.reviewedAt ? (
                   <span className="text-[var(--text-muted)] font-normal"> · {currentIncident.humanReview.reviewedAt}</span>
                 ) : null}
+              </div>
+            ) : !canEdit ? (
+              <div className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-400 inline-block">
+                {tr('View only permission — approve or reject actions are disabled.')}
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">

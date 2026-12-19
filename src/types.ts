@@ -1,6 +1,7 @@
 export type MainAppPage =
   | 'home'
   | 'auth'
+  | 'role_select'
   | 'profile'
   | 'admin'
   | 'dashboard'
@@ -12,6 +13,37 @@ export type MainAppPage =
   | 'human_review'
   | 'counter_narrative';
 
+export type FeaturePermissionMode = 'view' | 'view_edit';
+
+export interface WebsiteFeatureInfo {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface RoleDefinition {
+  id: string;
+  name: string;
+  features: string[];
+  feature_permissions?: Record<string, FeaturePermissionMode>;
+  requires_verification?: boolean;
+  created_at?: number;
+}
+
+export function summarizeRoleAccess(role: RoleDefinition): { total: number; viewOnly: number; viewEdit: number } {
+  const feats = Array.isArray(role.features) ? role.features : [];
+  let viewOnly = 0;
+  let viewEdit = 0;
+  feats.forEach((fid) => {
+    if (role.feature_permissions?.[fid] === 'view') {
+      viewOnly += 1;
+    } else {
+      viewEdit += 1;
+    }
+  });
+  return { total: feats.length, viewOnly, viewEdit };
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -21,9 +53,11 @@ export interface AuthUser {
   role?: string;
   assigned_role_id?: string;
   allowed_features?: string[] | null;
+  feature_permissions?: Record<string, FeaturePermissionMode> | null;
   account_status?: string;
   is_journalist?: boolean;
   professional_verified?: boolean;
+  role_selection_done?: boolean;
   journalist_status?: string;
   assigned_badge?: string;
   profession?: string;
@@ -44,6 +78,13 @@ export interface AuthUser {
 export function hasFeatureAccess(user: AuthUser | null | undefined, feature: string): boolean {
   if (!user || !Array.isArray(user.allowed_features)) return true;
   return user.allowed_features.includes(feature);
+}
+
+export function canEditFeature(user: AuthUser | null | undefined, feature: string): boolean {
+  if (!hasFeatureAccess(user, feature)) return false;
+  if (!user || !user.feature_permissions) return true;
+  const mode = user.feature_permissions[feature];
+  return mode !== 'view';
 }
 
 export type FeatureSubTab =

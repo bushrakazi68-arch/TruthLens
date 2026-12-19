@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
 
-load_dotenv()
+load_dotenv(override=True)
 
 
 NEO4J_URI = os.getenv("NEO4J_URI")
@@ -28,6 +28,11 @@ def _build_driver():
     auth = (NEO4J_USERNAME, NEO4J_PASSWORD)
     uri = NEO4J_URI or ""
     scheme, sep, rest = uri.partition("://")
+    pool_opts = {
+        "max_connection_lifetime": 240,
+        "liveness_check_timeout": 5.0,
+        "keep_alive": True,
+    }
     if sep and scheme in ("neo4j+s", "bolt+s"):
         try:
             import certifi
@@ -38,13 +43,25 @@ def _build_driver():
                 auth=auth,
                 encrypted=True,
                 trusted_certificates=TrustCustomCAs(certifi.where()),
+                **pool_opts,
             )
         except ImportError:
             pass
-    return GraphDatabase.driver(NEO4J_URI, auth=auth)
+    return GraphDatabase.driver(NEO4J_URI, auth=auth, **pool_opts)
 
 
 driver = _build_driver()
+
+
+def reset_driver():
+    """Rebuild the global Neo4j driver after a defunct/stale Aura pool failure."""
+    global driver
+    try:
+        driver.close()
+    except Exception:
+        pass
+    driver = _build_driver()
+    return driver
 
 
 # ---------------------------------------------------------------- audit chain
