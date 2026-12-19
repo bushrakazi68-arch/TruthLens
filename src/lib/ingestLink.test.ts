@@ -38,11 +38,12 @@ test('the posting time is sent as an instant, and empty or bad input as nothing'
   assert.equal(new Date(iso).getTime(), new Date('2026-12-08T14:30').getTime());
 });
 
-test('the form can be sent with text, with a link, or with both, but not with neither', () => {
+test('the form requires both claim text and a valid link before it can be sent', () => {
   assert.equal(canSubmit('', ''), false);
   assert.equal(canSubmit('   ', 'not a link'), false);
-  assert.equal(canSubmit('Some claim', ''), true);
-  assert.equal(canSubmit('', 'https://factly.in/x'), true);
+  assert.equal(canSubmit('Some claim', ''), false);
+  assert.equal(canSubmit('Some claim', 'not a link'), false);
+  assert.equal(canSubmit('', 'https://factly.in/x'), false);
   assert.equal(canSubmit('Some claim', 'https://factly.in/x'), true);
 });
 
