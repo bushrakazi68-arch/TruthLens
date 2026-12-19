@@ -10,6 +10,7 @@ import {
   Mail,
 } from 'lucide-react';
 import {
+  roleRequiresVerification,
   type AuthUser,
   type MainAppPage,
   type RoleDefinition,
@@ -91,9 +92,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   const selectedRole =
     availableRoles.find((r) => r.id === selectedRoleId) || availableRoles[0];
-  const needsVerification = Boolean(
-    selectedRole?.requires_verification || selectedRole?.id === 'role_professional_journalist',
-  );
+  const needsVerification = roleRequiresVerification(selectedRole);
 
   useEffect(() => {
     if (initialError) setError(initialError);
