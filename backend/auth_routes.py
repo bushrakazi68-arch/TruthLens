@@ -84,8 +84,10 @@ class CreateRoleRequest(BaseModel):
 
 
 def _public_origin(request: Request) -> str:
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:3000"
-    forwarded_proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:3000"
+    forwarded_host = raw_host.split(",")[0].strip() or "localhost:3000"
+    raw_proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    forwarded_proto = raw_proto.split(",")[0].strip() or "http"
     return f"{forwarded_proto}://{forwarded_host}".rstrip("/")
 
 
@@ -129,6 +131,7 @@ def get_auth_config(request: Request):
     cfg = auth_svc.google_oauth_config(_public_origin(request))
     return {
         "google_enabled": bool(cfg["enabled"]),
+        "google_redirect_uri": cfg["redirect_uri"],
         "storage": "neo4j",
         "encryption": "argon2id",
         "jwt_ttl_seconds": auth_svc.jwt_ttl_seconds(),

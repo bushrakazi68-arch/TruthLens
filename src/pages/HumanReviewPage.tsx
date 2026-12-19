@@ -585,28 +585,11 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                           <span className="font-mono-code opacity-85">({vc.needs_review})</span>
                         </button>
 
-
-                        <button
-                          type="button"
-                          disabled={!currentUser}
-                          title={!currentUser ? tr('Sign in to submit evidence') : undefined}
-                          onClick={() => {
-                            if (isEvidenceOpen) {
-                              setOpenEvidenceFor(null);
-                            } else {
-                              setOpenEvidenceFor(item.id);
-                              setEvTopic(item.topic || '');
-                            }
-                          }}
-                          className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <MessageSquarePlus className="w-3.5 h-3.5" />
-                          <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
-                        </button>
-
                         {canEditHumanReview ? (
                           <button
                             type="button"
+                            disabled={!currentUser}
+                            title={!currentUser ? tr('Sign in to submit evidence') : undefined}
                             onClick={() => {
                               if (isEvidenceOpen) {
                                 setOpenEvidenceFor(null);
@@ -615,13 +598,13 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                                 setEvTopic(item.topic || '');
                               }
                             }}
-                            className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                            className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                           >
                             <MessageSquarePlus className="w-3.5 h-3.5" />
                             <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
                           </button>
                         ) : (
-                          <span className="sm:ml-auto px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-400">
+                          <span className="sm:ml-auto px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-500 dark:text-amber-400">
                             {tr('View only')}
                           </span>
                         )}

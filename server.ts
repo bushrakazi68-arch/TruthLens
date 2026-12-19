@@ -1230,9 +1230,11 @@ async function startServer() {
         invalidateApiReadCache();
       }
       const targetUrl = `${BACKEND_URL}${req.originalUrl}`;
+      const incomingProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+      const incomingHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
       const headers: Record<string, string> = {
-        'x-forwarded-host': req.get('host') || `localhost:${PORT}`,
-        'x-forwarded-proto': req.protocol || 'http',
+        'x-forwarded-host': incomingHost || req.get('host') || `localhost:${PORT}`,
+        'x-forwarded-proto': incomingProto || req.protocol || 'http',
       };
       if (req.headers.cookie) {
         headers.cookie = req.headers.cookie;

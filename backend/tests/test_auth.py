@@ -442,16 +442,16 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
 
     def test_custom_admin_role_propagates_to_manual_signup_and_google_role_selection(self):
         custom = auth.admin_create_role(
-            "Bureau Analyst",
+            "Community Contributor",
             ["dashboard", "live_claims", "investigation"],
             feature_permissions={"dashboard": "view", "live_claims": "view", "investigation": "view_edit"},
             requires_verification=False,
         )
         verif_role = auth.admin_create_role(
-            "Field Stringer",
+            "Analyst",
             ["dashboard", "human_review"],
             feature_permissions={"dashboard": "view", "human_review": "view_edit"},
-            requires_verification=True,
+            requires_verification=False,
         )
 
         # Manual registration picking the custom non-verification role
@@ -461,7 +461,7 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
             "SecurePass123",
             role_id=custom["id"],
         )
-        self.assertEqual(manual_user["role"], "Bureau Analyst")
+        self.assertEqual(manual_user["role"], "Community Contributor")
         self.assertEqual(manual_user["assigned_role_id"], custom["id"])
         self.assertEqual(manual_user["allowed_features"], ["dashboard", "live_claims", "investigation"])
         self.assertEqual(
@@ -470,7 +470,7 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
         )
         self.assertFalse(manual_user["is_journalist"])
 
-        # Google Sign-In user choosing the custom verification role on RoleSelectionPage
+        # Google Sign-In user choosing Analyst role automatically requires verification form
         g2 = auth.upsert_google_user("rohan@stringer.in", "Rohan Deshmukh", "google_sub_2")
         with self.assertRaises(ValueError):
             auth.select_user_role(g2["id"], role_id=verif_role["id"])
@@ -478,14 +478,23 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
             g2["id"],
             role_id=verif_role["id"],
             id_card_photo="data:image/png;base64,iVBORw0KGgo=",
-            phone_number="+91 98200 54321",
             location="Pune, Maharashtra",
-            profession="Field Stringer",
+            profession="Data Analyst",
             organization="Loksatta",
         )
-        self.assertEqual(selected["role"], "Field Stringer")
+        self.assertEqual(selected["role"], "Analyst")
         self.assertTrue(selected["is_journalist"])
         self.assertEqual(selected["allowed_features"], ["dashboard", "human_review"])
+
+        # Updating the role to view-only must immediately take effect for existing users
+        auth.admin_update_role(
+            verif_role["id"],
+            "Analyst",
+            ["dashboard", "human_review"],
+            feature_permissions={"dashboard": "view", "human_review": "view"},
+        )
+        refreshed = auth.get_user_by_id(g2["id"])
+        self.assertEqual(refreshed["feature_permissions"]["human_review"], "view")
 
 
 if __name__ == "__main__":
