@@ -29,7 +29,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from graph.neo4j_client import driver as neo4j_driver
+from graph.neo4j_client import driver as neo4j_driver, reset_driver
 
 SESSION_COOKIE_NAME = "truthlens_session"
 ADMIN_COOKIE_NAME = "truthlens_admin_session"
@@ -57,6 +57,33 @@ _CONSTRAINT_INITIALIZED = False
 def _driver():
     """Return active Neo4j driver (read via module import so tests can patch)."""
     return neo4j_driver
+
+
+def _is_defunct_neo4j_error(exc: Exception) -> bool:
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return (
+        "defunct" in msg
+        or "serviceunavailable" in name
+        or "sessionexpired" in name
+        or ("connection" in msg and ("reset" in msg or "closed" in msg or "broken" in msg or "incomplete" in msg))
+    )
+
+
+def _with_neo4j_retry(fn):
+    """Run a Neo4j session callback, resetting the Aura pool once if a pooled socket went defunct."""
+    global neo4j_driver
+    for attempt in range(2):
+        try:
+            with _driver().session() as session:
+                return fn(session)
+        except Exception as exc:
+            if attempt == 0 and _is_defunct_neo4j_error(exc):
+                if type(neo4j_driver).__module__.startswith("neo4j"):
+                    neo4j_driver = reset_driver()
+                time.sleep(0.15)
+                continue
+            raise
 
 
 def _master_secret() -> bytes:
@@ -239,6 +266,20 @@ def _public_user(node: Any) -> dict[str, Any]:
             return secret_fields[key]
         return row.get(key, default)
 
+    allowed_features = field("allowed_features", None)
+    raw_perms = field("feature_permissions", None)
+    feature_permissions: dict[str, str] | None = None
+    if isinstance(raw_perms, dict) and isinstance(allowed_features, list):
+        feature_permissions = {
+            str(fid): ("view" if str(raw_perms.get(fid, "view_edit")) == "view" else "view_edit")
+            for fid in allowed_features
+            if str(fid) in _VALID_FEATURE_IDS
+        }
+    elif isinstance(allowed_features, list):
+        feature_permissions = {
+            str(fid): "view_edit" for fid in allowed_features if str(fid) in _VALID_FEATURE_IDS
+        }
+
     return {
         "id": user_id,
         "name": str(row.get("name", "")),
@@ -247,10 +288,12 @@ def _public_user(node: Any) -> dict[str, Any]:
         "avatar_url": str(field("avatar_url", "") or ""),
         "role": str(field("role", "General Citizen") or "General Citizen"),
         "assigned_role_id": str(field("assigned_role_id", "role_general_citizen") or ""),
-        "allowed_features": field("allowed_features", None),
+        "allowed_features": allowed_features,
+        "feature_permissions": feature_permissions,
         "account_status": str(field("account_status", "active") or "active"),
         "is_journalist": bool(field("is_journalist", False)),
         "professional_verified": bool(field("professional_verified", False)),
+        "role_selection_done": bool(field("role_selection_done", False)),
         "assigned_badge": str(field("assigned_badge", "") or ""),
         "profession": str(field("profession", "") or ""),
         "journalist_status": str(field("journalist_status", "") or ""),
@@ -409,6 +452,29 @@ def validate_registration(name: str, email: str, password: str) -> tuple[str, st
     return clean_name, clean_email, password
 
 
+def _validate_journalist_credentials(
+    id_card_photo: str = "",
+    phone_number: str = "",
+    location: str = "",
+    profession: str = "",
+    organization: str = "",
+) -> tuple[str, str, str, str, str]:
+    clean_org = _clean_text(organization, 100)
+    clean_loc = _clean_text(location, 100)
+    clean_prof = _clean_text(profession, 80)
+    clean_photo = _clean_id_card_photo(id_card_photo)
+    if not clean_photo:
+        raise ValueError("ID card photo is required to continue as a journalist.")
+    clean_phone = normalize_phone(phone_number)
+    if len(clean_loc) < 2:
+        raise ValueError("Location is required to continue as a journalist.")
+    if len(clean_prof) < 2:
+        raise ValueError("Profession is required to continue as a journalist.")
+    if len(clean_org) < 2:
+        raise ValueError("Workplace or organization is required to continue as a journalist.")
+    return clean_photo, clean_phone, clean_loc, clean_prof, clean_org
+
+
 def register_local_user(
     name: str,
     email: str,
@@ -420,31 +486,11 @@ def register_local_user(
     profession: str = "",
     organization: str = "",
     preferred_language: str = "en",
+    role_id: str = "",
 ) -> dict[str, Any]:
     clean_name, clean_email, clean_password = validate_registration(name, email, password)
-    clean_org = _clean_text(organization, 100)
-    clean_loc = _clean_text(location, 100)
-    clean_prof = _clean_text(profession, 80)
     clean_lang = _clean_text(preferred_language or "en", 16) or "en"
-
-    if is_journalist:
-        clean_photo = _clean_id_card_photo(id_card_photo)
-        if not clean_photo:
-            raise ValueError("ID card photo is required for journalist registration.")
-        clean_phone = normalize_phone(phone_number)
-        if len(clean_loc) < 2:
-            raise ValueError("Location is required for journalist registration.")
-        if len(clean_prof) < 2:
-            raise ValueError("Profession is required for journalist registration.")
-        if len(clean_org) < 2:
-            raise ValueError("Workplace or organization is required for journalist registration.")
-        journalist_status = "unverified"
-        professional_verified = False
-    else:
-        clean_photo = ""
-        clean_phone = ""
-        journalist_status = ""
-        professional_verified = False
+    requested_role_id = (role_id or "").strip()
 
     now = int(time.time())
     pw_hash = _hash_password(clean_password)
@@ -464,16 +510,30 @@ def register_local_user(
                     raise ValueError("This email uses Google Sign-In. Please continue with Google.")
                 raise ValueError("An account with this email already exists. Try signing in instead.")
 
-            _ensure_default_roles_in_session(session, now)
-            target_role_id = "role_professional_journalist" if is_journalist else "role_general_citizen"
-            target_role_name = "professional journalist" if is_journalist else "general citizen"
-            fallback_spec = _DEFAULT_ROLE_SPECS[1] if is_journalist else _DEFAULT_ROLE_SPECS[0]
-            role_rec = session.run(
-                "MATCH (r:AppRole) WHERE r.id = $rid OR toLower(r.name) = $rname RETURN r LIMIT 1",
-                rid=target_role_id,
-                rname=target_role_name,
-            ).single()
-            assigned_role = _parse_role_node(role_rec["r"]) if role_rec else dict(fallback_spec)
+            assigned_role, needs_verification = _resolve_role_in_session(
+                session,
+                now,
+                role_id=requested_role_id,
+                as_journalist=bool(is_journalist),
+            )
+            if needs_verification:
+                clean_photo, clean_phone, clean_loc, clean_prof, clean_org = _validate_journalist_credentials(
+                    id_card_photo=id_card_photo,
+                    phone_number=phone_number,
+                    location=location,
+                    profession=profession,
+                    organization=organization,
+                )
+                journalist_status = "unverified"
+                professional_verified = False
+            else:
+                clean_org = _clean_text(organization, 100)
+                clean_loc = _clean_text(location, 100)
+                clean_prof = _clean_text(profession, 80)
+                clean_photo = ""
+                clean_phone = ""
+                journalist_status = "none"
+                professional_verified = False
 
             secret_payload = {
                 "email": clean_email,
@@ -483,9 +543,11 @@ def register_local_user(
                 "role": assigned_role["name"],
                 "assigned_role_id": assigned_role["id"],
                 "allowed_features": list(assigned_role["features"]),
+                "feature_permissions": dict(assigned_role.get("feature_permissions") or _default_permissions_map(assigned_role["features"])),
                 "account_status": "active",
-                "is_journalist": bool(is_journalist),
+                "is_journalist": bool(needs_verification),
                 "professional_verified": professional_verified,
+                "role_selection_done": True,
                 "assigned_badge": "",
                 "profession": clean_prof,
                 "journalist_status": journalist_status,
@@ -588,108 +650,226 @@ def upsert_google_user(email: str, name: str, google_sub: str, avatar_url: str =
     email_hash = _email_blind_index(clean_email)
     now = int(time.time())
 
-    with _DB_LOCK:
-        with _driver().session() as session:
-            existing = session.run(
-                "MATCH (u:AppUser {email_hash: $email_hash}) RETURN u LIMIT 1",
-                email_hash=email_hash,
-            ).single()
-            if existing:
-                props = _node_props(existing["u"])
-                user_id = str(props["id"])
-                enc_salt = str(props.get("enc_salt") or "")
-                secret_fields = _extract_encrypted_dict(props)
-                secret_fields["google_sub"] = google_sub
-                if avatar_url:
-                    secret_fields["avatar_url"] = avatar_url
-                secret_fields["last_login_at"] = now
-                new_enc = _encrypt_user_payload(user_id, enc_salt, secret_fields)
-                rec = session.run(
-                    """
-                    MATCH (u:AppUser {id: $id})
-                    SET u.name = CASE WHEN coalesce(u.name, '') = '' THEN $name ELSE u.name END,
-                        u.enc_profile = $enc_profile
-                    RETURN u
-                    """,
-                    id=user_id,
-                    name=clean_name,
-                    enc_profile=new_enc,
-                ).single()
-                return _public_user((rec or existing)["u"])
-
-            _ensure_default_roles_in_session(session, now)
-            citizen_rec = session.run(
-                "MATCH (r:AppRole) WHERE r.id = 'role_general_citizen' OR toLower(r.name) = 'general citizen' RETURN r LIMIT 1"
-            ).single()
-            citizen_role = _parse_role_node(citizen_rec["r"]) if citizen_rec else dict(_DEFAULT_ROLE_SPECS[0])
-
-            user_id = f"usr_{uuid.uuid4().hex[:16]}"
-            enc_salt = _b64url_encode(os.urandom(16))
-            secret_payload = {
-                "email": clean_email,
-                "provider": "google",
-                "google_sub": google_sub,
-                "avatar_url": avatar_url or "",
-                "role": citizen_role["name"],
-                "assigned_role_id": citizen_role["id"],
-                "allowed_features": list(citizen_role["features"]),
-                "account_status": "active",
-                "is_journalist": False,
-                "professional_verified": False,
-                "assigned_badge": "",
-                "profession": "",
-                "journalist_status": "",
-                "journalist_id_number": "",
-                "id_card_photo": "",
-                "phone_number": "",
-                "phone_verified": False,
-                "organization": "",
-                "location": "",
-                "preferred_language": "en",
-                "website": "",
-                "bio": "",
-                "last_login_at": now,
-                "updated_at": now,
-            }
-            enc_profile = _encrypt_user_payload(user_id, enc_salt, secret_payload)
+    def _op(session):
+        existing = session.run(
+            "MATCH (u:AppUser {email_hash: $email_hash}) RETURN u LIMIT 1",
+            email_hash=email_hash,
+        ).single()
+        if existing:
+            props = _node_props(existing["u"])
+            user_id = str(props["id"])
+            enc_salt = str(props.get("enc_salt") or "")
+            secret_fields = _extract_encrypted_dict(props)
+            secret_fields["google_sub"] = google_sub
+            if avatar_url:
+                secret_fields["avatar_url"] = avatar_url
+            secret_fields["last_login_at"] = now
+            new_enc = _encrypt_user_payload(user_id, enc_salt, secret_fields)
             rec = session.run(
                 """
-                CREATE (u:AppUser {
-                    id: $id,
-                    name: $name,
-                    email_hash: $email_hash,
-                    password_hash: null,
-                    enc_salt: $enc_salt,
-                    enc_profile: $enc_profile,
-                    created_at: $now
-                })
+                MATCH (u:AppUser {id: $id})
+                SET u.name = CASE WHEN coalesce(u.name, '') = '' THEN $name ELSE u.name END,
+                    u.enc_profile = $enc_profile
                 RETURN u
                 """,
                 id=user_id,
                 name=clean_name,
-                email_hash=email_hash,
-                enc_salt=enc_salt,
-                enc_profile=enc_profile,
-                now=now,
+                enc_profile=new_enc,
             ).single()
-            return _public_user(rec["u"])
+            return _public_user((rec or existing)["u"])
+
+        _ensure_default_roles_in_session(session, now)
+        citizen_rec = session.run(
+            "MATCH (r:AppRole) WHERE r.id = 'role_general_citizen' OR toLower(r.name) = 'general citizen' RETURN r LIMIT 1"
+        ).single()
+        citizen_role = _parse_role_node(citizen_rec["r"]) if citizen_rec else dict(_DEFAULT_ROLE_SPECS[0])
+
+        user_id = f"usr_{uuid.uuid4().hex[:16]}"
+        enc_salt = _b64url_encode(os.urandom(16))
+        secret_payload = {
+            "email": clean_email,
+            "provider": "google",
+            "google_sub": google_sub,
+            "avatar_url": avatar_url or "",
+            "role": citizen_role["name"],
+            "assigned_role_id": citizen_role["id"],
+            "allowed_features": list(citizen_role["features"]),
+            "feature_permissions": dict(citizen_role.get("feature_permissions") or _default_permissions_map(citizen_role["features"])),
+            "account_status": "active",
+            "is_journalist": False,
+            "professional_verified": False,
+            "role_selection_done": False,
+            "assigned_badge": "",
+            "profession": "",
+            "journalist_status": "",
+            "journalist_id_number": "",
+            "id_card_photo": "",
+            "phone_number": "",
+            "phone_verified": False,
+            "organization": "",
+            "location": "",
+            "preferred_language": "en",
+            "website": "",
+            "bio": "",
+            "last_login_at": now,
+            "updated_at": now,
+        }
+        enc_profile = _encrypt_user_payload(user_id, enc_salt, secret_payload)
+        rec = session.run(
+            """
+            CREATE (u:AppUser {
+                id: $id,
+                name: $name,
+                email_hash: $email_hash,
+                password_hash: null,
+                enc_salt: $enc_salt,
+                enc_profile: $enc_profile,
+                created_at: $now
+            })
+            RETURN u
+            """,
+            id=user_id,
+            name=clean_name,
+            email_hash=email_hash,
+            enc_salt=enc_salt,
+            enc_profile=enc_profile,
+            now=now,
+        ).single()
+        if citizen_role.get("id"):
+            session.run(
+                """
+                MATCH (u:AppUser {id: $uid}), (r:AppRole {id: $rid})
+                MERGE (u)-[:HAS_ROLE]->(r)
+                """,
+                uid=user_id,
+                rid=citizen_role["id"],
+            )
+        return _public_user(rec["u"])
+
+    with _DB_LOCK:
+        return _with_neo4j_retry(_op)
 
 
 def get_user_by_id(user_id: str) -> dict[str, Any] | None:
     if not user_id:
         return None
     with _DB_LOCK:
-        with _driver().session() as session:
-            rec = session.run(
+        rec = _with_neo4j_retry(
+            lambda session: session.run(
                 "MATCH (u:AppUser {id: $id}) RETURN u LIMIT 1",
                 id=user_id,
             ).single()
+        )
     if not rec:
         return None
     user = _public_user(rec["u"])
     if user.get("account_status") == "suspended":
         return None
     return user
+
+
+def select_user_role(
+    user_id: str,
+    account_type: str = "",
+    id_card_photo: str = "",
+    phone_number: str = "",
+    location: str = "",
+    profession: str = "",
+    organization: str = "",
+    role_id: str = "",
+) -> dict[str, Any]:
+    """Post-signin role selection: supports Civilian, Journalist, and any Admin-created role."""
+    if not user_id:
+        raise ValueError("Sign in required before selecting a role.")
+    choice = (account_type or "").strip().lower()
+    requested_role_id = (role_id or "").strip()
+    if not requested_role_id and choice not in {"citizen", "civilian", "journalist"}:
+        raise ValueError("Please choose a valid role to continue.")
+    now = int(time.time())
+
+    def _op(session):
+        rec = session.run("MATCH (u:AppUser {id: $id}) RETURN u LIMIT 1", id=user_id).single()
+        if not rec:
+            raise ValueError("Account not found.")
+        props = _node_props(rec["u"])
+        enc_salt = str(props.get("enc_salt") or _b64url_encode(os.urandom(16)))
+        secret_fields = _extract_encrypted_dict(props)
+        if secret_fields.get("account_status") == "suspended":
+            raise ValueError("This account has been suspended by an administrator.")
+
+        assigned_role, as_journalist = _resolve_role_in_session(
+            session,
+            now,
+            role_id=requested_role_id,
+            as_journalist=(choice == "journalist"),
+        )
+        if as_journalist:
+            clean_photo, clean_phone, clean_loc, clean_prof, clean_org = _validate_journalist_credentials(
+                id_card_photo=id_card_photo,
+                phone_number=phone_number,
+                location=location,
+                profession=profession,
+                organization=organization,
+            )
+        else:
+            clean_photo = ""
+            clean_phone = ""
+            clean_loc = ""
+            clean_prof = ""
+            clean_org = ""
+
+        secret_fields["role"] = assigned_role["name"]
+        secret_fields["assigned_role_id"] = assigned_role["id"]
+        secret_fields["allowed_features"] = list(assigned_role["features"])
+        secret_fields["feature_permissions"] = dict(
+            assigned_role.get("feature_permissions") or _default_permissions_map(assigned_role["features"])
+        )
+        secret_fields["role_selection_done"] = True
+        secret_fields["updated_at"] = now
+        if as_journalist:
+            secret_fields["is_journalist"] = True
+            secret_fields["professional_verified"] = False
+            secret_fields["journalist_status"] = "unverified"
+            secret_fields["assigned_badge"] = ""
+            secret_fields["id_card_photo"] = clean_photo
+            secret_fields["phone_number"] = clean_phone
+            secret_fields["location"] = clean_loc
+            secret_fields["profession"] = clean_prof
+            secret_fields["organization"] = clean_org
+        else:
+            secret_fields["is_journalist"] = False
+            secret_fields["professional_verified"] = False
+            secret_fields["journalist_status"] = "none"
+            secret_fields["assigned_badge"] = ""
+
+        new_enc = _encrypt_user_payload(user_id, enc_salt, secret_fields)
+        updated = session.run(
+            """
+            MATCH (u:AppUser {id: $id})
+            SET u.enc_profile = $enc_profile, u.enc_salt = $enc_salt
+            RETURN u
+            """,
+            id=user_id,
+            enc_profile=new_enc,
+            enc_salt=enc_salt,
+        ).single()
+        session.run(
+            "MATCH (u:AppUser {id: $uid})-[rel:HAS_ROLE]->(:AppRole) DELETE rel",
+            uid=user_id,
+        )
+        if assigned_role.get("id"):
+            session.run(
+                """
+                MATCH (u:AppUser {id: $uid}), (r:AppRole {id: $rid})
+                MERGE (u)-[:HAS_ROLE]->(r)
+                """,
+                uid=user_id,
+                rid=assigned_role["id"],
+            )
+        return _public_user((updated or rec)["u"])
+
+    with _DB_LOCK:
+        return _with_neo4j_retry(_op)
 
 
 def update_user_profile(user_id: str, updates: dict[str, Any]) -> dict[str, Any]:
@@ -889,11 +1069,48 @@ WEBSITE_FEATURES = [
 ]
 
 _VALID_FEATURE_IDS = {f["id"] for f in WEBSITE_FEATURES}
+_VALID_PERMISSION_MODES = {"view", "view_edit"}
+
+
+def _default_permissions_map(features: list[str]) -> dict[str, str]:
+    return {str(fid): "view_edit" for fid in features if str(fid) in _VALID_FEATURE_IDS}
+
+
+def _normalize_role_features_and_permissions(
+    features: list[str] | None,
+    feature_permissions: dict[str, str] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    selected: list[str] = []
+    seen: set[str] = set()
+    source_features = list(features or [])
+    if not source_features and isinstance(feature_permissions, dict):
+        source_features = list(feature_permissions.keys())
+    for f in source_features:
+        fid = str(f).strip()
+        if fid in _VALID_FEATURE_IDS and fid not in seen:
+            seen.add(fid)
+            selected.append(fid)
+    if not selected:
+        raise ValueError("Select at least one website feature for this role.")
+
+    raw_perms = feature_permissions if isinstance(feature_permissions, dict) else {}
+    perms: dict[str, str] = {}
+    for fid in selected:
+        mode = str(raw_perms.get(fid, "view_edit")).strip().lower()
+        if mode in {"view_only", "read", "readonly", "view"}:
+            perms[fid] = "view"
+        elif mode in {"view_edit", "edit", "read_write", "write"}:
+            perms[fid] = "view_edit"
+        else:
+            perms[fid] = "view_edit"
+    return selected, perms
+
 
 _DEFAULT_ROLE_SPECS = [
     {
         "id": "role_general_citizen",
         "name": "General Citizen",
+        "requires_verification": False,
         "features": [
             "dashboard",
             "live_claims",
@@ -908,6 +1125,7 @@ _DEFAULT_ROLE_SPECS = [
     {
         "id": "role_professional_journalist",
         "name": "Professional Journalist",
+        "requires_verification": True,
         "features": [f["id"] for f in WEBSITE_FEATURES],
     },
 ]
@@ -922,12 +1140,15 @@ def _ensure_default_roles_in_session(session: Any, now: int) -> None:
     for spec in _DEFAULT_ROLE_SPECS:
         if spec["id"] in existing_ids:
             continue
+        perms = _default_permissions_map(spec["features"])
         session.run(
             """
             CREATE (r:AppRole {
                 id: $id,
                 name: $name,
                 features: $features,
+                feature_permissions: $feature_permissions,
+                requires_verification: $requires_verification,
                 created_at: $now
             })
             RETURN r
@@ -935,8 +1156,62 @@ def _ensure_default_roles_in_session(session: Any, now: int) -> None:
             id=spec["id"],
             name=spec["name"],
             features=list(spec["features"]),
+            feature_permissions=json.dumps(perms),
+            requires_verification=bool(spec.get("requires_verification", False)),
             now=now,
         )
+
+
+def _resolve_role_in_session(
+    session: Any,
+    now: int,
+    *,
+    role_id: str = "",
+    as_journalist: bool = False,
+) -> tuple[dict[str, Any], bool]:
+    _ensure_default_roles_in_session(session, now)
+    clean_rid = (role_id or "").strip()
+    if clean_rid:
+        rec = session.run(
+            "MATCH (r:AppRole) WHERE r.id = $rid OR toLower(r.name) = $rname RETURN r LIMIT 1",
+            rid=clean_rid,
+            rname=clean_rid.lower(),
+        ).single()
+        if rec:
+            parsed = _parse_role_node(rec["r"])
+        else:
+            fallback = next((s for s in _DEFAULT_ROLE_SPECS if s["id"] == clean_rid), None)
+            if not fallback:
+                raise ValueError("Selected role no longer exists. Please refresh and choose another role.")
+            parsed = {
+                **fallback,
+                "feature_permissions": _default_permissions_map(fallback["features"]),
+                "created_at": now,
+            }
+        needs_verif = bool(
+            parsed.get("requires_verification")
+            or parsed["id"] == "role_professional_journalist"
+            or as_journalist
+        )
+        return parsed, needs_verif
+
+    target_role_id = "role_professional_journalist" if as_journalist else "role_general_citizen"
+    target_role_name = "professional journalist" if as_journalist else "general citizen"
+    fallback_spec = _DEFAULT_ROLE_SPECS[1] if as_journalist else _DEFAULT_ROLE_SPECS[0]
+    role_rec = session.run(
+        "MATCH (r:AppRole) WHERE r.id = $rid OR toLower(r.name) = $rname RETURN r LIMIT 1",
+        rid=target_role_id,
+        rname=target_role_name,
+    ).single()
+    parsed = (
+        _parse_role_node(role_rec["r"])
+        if role_rec
+        else {**fallback_spec, "feature_permissions": _default_permissions_map(fallback_spec["features"])}
+    )
+    needs_verif = bool(
+        as_journalist or parsed.get("requires_verification") or parsed["id"] == "role_professional_journalist"
+    )
+    return parsed, needs_verif
 
 
 def _parse_role_node(node: Any) -> dict[str, Any]:
@@ -949,10 +1224,31 @@ def _parse_role_node(node: Any) -> dict[str, Any]:
             raw_features = []
     if not isinstance(raw_features, list):
         raw_features = []
+    features = [str(f) for f in raw_features if str(f) in _VALID_FEATURE_IDS]
+
+    raw_perms = props.get("feature_permissions")
+    if isinstance(raw_perms, str):
+        try:
+            raw_perms = json.loads(raw_perms)
+        except Exception:
+            raw_perms = {}
+    if not isinstance(raw_perms, dict):
+        raw_perms = {}
+    perms = {
+        fid: ("view" if str(raw_perms.get(fid, "view_edit")) == "view" else "view_edit")
+        for fid in features
+    }
+    role_id = str(props.get("id", ""))
+    if "requires_verification" in props:
+        req_verif = bool(props.get("requires_verification"))
+    else:
+        req_verif = role_id == "role_professional_journalist"
     return {
-        "id": str(props.get("id", "")),
+        "id": role_id,
         "name": str(props.get("name", "")),
-        "features": [str(f) for f in raw_features if str(f) in _VALID_FEATURE_IDS],
+        "features": features,
+        "feature_permissions": perms,
+        "requires_verification": req_verif,
         "created_at": int(props.get("created_at") or 0),
     }
 
@@ -961,28 +1257,26 @@ def admin_list_roles() -> list[dict[str, Any]]:
     """Return all :AppRole nodes from Neo4j (seeding the 2 default roles if none exist)."""
     now = int(time.time())
     with _DB_LOCK:
-        with _driver().session() as session:
-            _ensure_default_roles_in_session(session, now)
-            records = list(
-                session.run("MATCH (r:AppRole) RETURN r ORDER BY coalesce(r.created_at, 0) ASC")
-            )
+        records = _with_neo4j_retry(
+            lambda session: (
+                _ensure_default_roles_in_session(session, now),
+                list(session.run("MATCH (r:AppRole) RETURN r ORDER BY coalesce(r.created_at, 0) ASC")),
+            )[1]
+        )
     return [_parse_role_node(r["r"]) for r in records]
 
 
-def admin_create_role(name: str, features: list[str]) -> dict[str, Any]:
-    """Create a custom role in Neo4j with selected website features."""
+def admin_create_role(
+    name: str,
+    features: list[str],
+    feature_permissions: dict[str, str] | None = None,
+    requires_verification: bool = False,
+) -> dict[str, Any]:
+    """Create a custom role in Neo4j with selected website features and per-feature permissions."""
     clean_name = _clean_text(name, 60)
     if len(clean_name) < 2:
         raise ValueError("Role name must be at least 2 characters.")
-    selected = []
-    seen = set()
-    for f in features or []:
-        fid = str(f).strip()
-        if fid in _VALID_FEATURE_IDS and fid not in seen:
-            seen.add(fid)
-            selected.append(fid)
-    if not selected:
-        raise ValueError("Select at least one website feature for this role.")
+    selected, perms = _normalize_role_features_and_permissions(features, feature_permissions)
 
     now = int(time.time())
     role_id = f"role_{uuid.uuid4().hex[:12]}"
@@ -1001,6 +1295,8 @@ def admin_create_role(name: str, features: list[str]) -> dict[str, Any]:
                     id: $id,
                     name: $name,
                     features: $features,
+                    feature_permissions: $feature_permissions,
+                    requires_verification: $requires_verification,
                     created_at: $now
                 })
                 RETURN r
@@ -1008,35 +1304,49 @@ def admin_create_role(name: str, features: list[str]) -> dict[str, Any]:
                 id=role_id,
                 name=clean_name,
                 features=selected,
+                feature_permissions=json.dumps(perms),
+                requires_verification=bool(requires_verification),
                 now=now,
             ).single()
     return _parse_role_node(rec["r"])
 
 
-def admin_update_role(role_id: str, name: str, features: list[str]) -> dict[str, Any]:
+def admin_update_role(
+    role_id: str,
+    name: str,
+    features: list[str],
+    feature_permissions: dict[str, str] | None = None,
+    requires_verification: bool | None = None,
+) -> dict[str, Any]:
     clean_id = (role_id or "").strip()
     clean_name = _clean_text(name, 60)
     if not clean_id:
         raise ValueError("Role ID is required.")
     if len(clean_name) < 2:
         raise ValueError("Role name must be at least 2 characters.")
-    selected = []
-    seen = set()
-    for f in features or []:
-        fid = str(f).strip()
-        if fid in _VALID_FEATURE_IDS and fid not in seen:
-            seen.add(fid)
-            selected.append(fid)
-    if not selected:
-        raise ValueError("Select at least one website feature for this role.")
+    selected, perms = _normalize_role_features_and_permissions(features, feature_permissions)
+    req_verif = (
+        bool(requires_verification)
+        if requires_verification is not None
+        else (clean_id == "role_professional_journalist")
+    )
 
     with _DB_LOCK:
         with _driver().session() as session:
             rec = session.run(
-                "MATCH (r:AppRole {id: $id}) SET r.name = $name, r.features = $features RETURN r",
+                """
+                MATCH (r:AppRole {id: $id})
+                SET r.name = $name,
+                    r.features = $features,
+                    r.feature_permissions = $feature_permissions,
+                    r.requires_verification = $requires_verification
+                RETURN r
+                """,
                 id=clean_id,
                 name=clean_name,
                 features=selected,
+                feature_permissions=json.dumps(perms),
+                requires_verification=req_verif,
             ).single()
             if not rec:
                 raise ValueError("Role not found.")
@@ -1124,6 +1434,10 @@ def admin_execute_user_action(
                         secret_fields["role"] = target_role["name"]
                         secret_fields["assigned_role_id"] = target_role["id"]
                         secret_fields["allowed_features"] = list(target_role["features"])
+                        secret_fields["feature_permissions"] = dict(
+                            target_role.get("feature_permissions")
+                            or _default_permissions_map(target_role["features"])
+                        )
                         is_citizen_role = (
                             target_role["id"] == "role_general_citizen"
                             or target_role["name"].strip().lower() == "general citizen"

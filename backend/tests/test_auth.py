@@ -143,16 +143,22 @@ class _FakeSession:
                 "id": params["id"],
                 "name": params["name"],
                 "features": list(params["features"]),
+                "feature_permissions": params.get("feature_permissions", "{}"),
+                "requires_verification": bool(params.get("requires_verification", False)),
                 "created_at": params["now"],
             }
             self._roles[node["id"]] = node
             return _FakeResult({"r": dict(node)})
-        if "SET r.name = $name, r.features = $features" in q:
+        if "SET r.name = $name" in q and "r.features = $features" in q:
             r = self._roles.get(params.get("id"))
             if not r:
                 return _FakeResult(None)
             r["name"] = params["name"]
             r["features"] = list(params["features"])
+            if "feature_permissions" in params:
+                r["feature_permissions"] = params["feature_permissions"]
+            if "requires_verification" in params:
+                r["requires_verification"] = bool(params["requires_verification"])
             return _FakeResult({"r": dict(r)})
         if "MATCH (r:AppRole {id: $id}) RETURN r LIMIT 1" in q:
             r = self._roles.get(params.get("id"))
@@ -160,7 +166,7 @@ class _FakeSession:
         if "MATCH (r:AppRole {id: $id}) DETACH DELETE r" in q:
             self._roles.pop(params.get("id"), None)
             return _FakeResult(None)
-        if "MERGE (u)-[:HAS_ROLE]->(r)" in q:
+        if "MERGE (u)-[:HAS_ROLE]->(r)" in q or "DELETE rel" in q:
             return _FakeResult(None)
         raise AssertionError(f"Unhandled Cypher in fake driver: {q}")
 
@@ -345,13 +351,34 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             auth.admin_create_role("NoFeatures", [])
 
-        role = auth.admin_create_role("Fact Reviewer", ["dashboard", "live_claims", "evidence_review"])
+        role = auth.admin_create_role(
+            "Fact Reviewer",
+            ["dashboard", "live_claims", "evidence_review"],
+            feature_permissions={
+                "dashboard": "view",
+                "live_claims": "view",
+                "evidence_review": "view_edit",
+            },
+        )
         self.assertEqual(role["name"], "Fact Reviewer")
         self.assertEqual(role["features"], ["dashboard", "live_claims", "evidence_review"])
+        self.assertEqual(
+            role["feature_permissions"],
+            {"dashboard": "view", "live_claims": "view", "evidence_review": "view_edit"},
+        )
 
-        updated_role = auth.admin_update_role(role["id"], "Senior Fact Reviewer", ["dashboard", "live_claims"])
+        updated_role = auth.admin_update_role(
+            role["id"],
+            "Senior Fact Reviewer",
+            ["dashboard", "live_claims"],
+            feature_permissions={"dashboard": "view", "live_claims": "view_edit"},
+        )
         self.assertEqual(updated_role["name"], "Senior Fact Reviewer")
         self.assertEqual(updated_role["features"], ["dashboard", "live_claims"])
+        self.assertEqual(
+            updated_role["feature_permissions"],
+            {"dashboard": "view", "live_claims": "view_edit"},
+        )
 
         actions = auth.admin_available_actions()
         self.assertTrue(any(a["value"] == f"assign_role:{role['id']}" and "Senior Fact Reviewer" in a["label"] for a in actions))
@@ -362,10 +389,103 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
         updated = auth.get_user_by_id(u1["id"])
         self.assertEqual(updated["role"], "Senior Fact Reviewer")
         self.assertEqual(updated["allowed_features"], ["dashboard", "live_claims"])
+        self.assertEqual(
+            updated["feature_permissions"],
+            {"dashboard": "view", "live_claims": "view_edit"},
+        )
         self.assertEqual(updated["assigned_badge"], "Senior Fact Reviewer")
 
         auth.admin_delete_role(role["id"])
         self.assertEqual(len(auth.admin_list_roles()), 2)
+
+    def test_defunct_neo4j_connection_retries_cleanly(self):
+        attempts = {"count": 0}
+
+        def flaky_op(session):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("Failed to read from defunct connection IPv4Address(('34.126.64.110', 7687))")
+            return "recovered"
+
+        res = auth._with_neo4j_retry(flaky_op)
+        self.assertEqual(res, "recovered")
+        self.assertEqual(attempts["count"], 2)
+
+    def test_post_signin_role_selection_civilian_or_journalist(self):
+        g_user = auth.upsert_google_user("ananya@news.in", "Ananya Rao", "google_sub_1")
+        self.assertFalse(g_user["role_selection_done"])
+        self.assertEqual(g_user["role"], "General Citizen")
+
+        civ = auth.select_user_role(g_user["id"], "civilian")
+        self.assertTrue(civ["role_selection_done"])
+        self.assertEqual(civ["role"], "General Citizen")
+        self.assertFalse(civ["is_journalist"])
+
+        with self.assertRaises(ValueError):
+            auth.select_user_role(g_user["id"], "journalist", phone_number="+919820012345")
+
+        pro = auth.select_user_role(
+            g_user["id"],
+            "journalist",
+            id_card_photo="data:image/png;base64,iVBORw0KGgo=",
+            phone_number="+91 98200 12345",
+            location="Bengaluru, Karnataka",
+            profession="Senior Correspondent",
+            organization="Deccan Herald",
+        )
+        self.assertTrue(pro["role_selection_done"])
+        self.assertEqual(pro["role"], "Professional Journalist")
+        self.assertTrue(pro["is_journalist"])
+        self.assertFalse(pro["professional_verified"])
+        self.assertEqual(pro["journalist_status"], "unverified")
+        self.assertEqual(pro["profession"], "Senior Correspondent")
+
+    def test_custom_admin_role_propagates_to_manual_signup_and_google_role_selection(self):
+        custom = auth.admin_create_role(
+            "Bureau Analyst",
+            ["dashboard", "live_claims", "investigation"],
+            feature_permissions={"dashboard": "view", "live_claims": "view", "investigation": "view_edit"},
+            requires_verification=False,
+        )
+        verif_role = auth.admin_create_role(
+            "Field Stringer",
+            ["dashboard", "human_review"],
+            feature_permissions={"dashboard": "view", "human_review": "view_edit"},
+            requires_verification=True,
+        )
+
+        # Manual registration picking the custom non-verification role
+        manual_user = auth.register_local_user(
+            "Kavita Nair",
+            "kavita@news.in",
+            "SecurePass123",
+            role_id=custom["id"],
+        )
+        self.assertEqual(manual_user["role"], "Bureau Analyst")
+        self.assertEqual(manual_user["assigned_role_id"], custom["id"])
+        self.assertEqual(manual_user["allowed_features"], ["dashboard", "live_claims", "investigation"])
+        self.assertEqual(
+            manual_user["feature_permissions"],
+            {"dashboard": "view", "live_claims": "view", "investigation": "view_edit"},
+        )
+        self.assertFalse(manual_user["is_journalist"])
+
+        # Google Sign-In user choosing the custom verification role on RoleSelectionPage
+        g2 = auth.upsert_google_user("rohan@stringer.in", "Rohan Deshmukh", "google_sub_2")
+        with self.assertRaises(ValueError):
+            auth.select_user_role(g2["id"], role_id=verif_role["id"])
+        selected = auth.select_user_role(
+            g2["id"],
+            role_id=verif_role["id"],
+            id_card_photo="data:image/png;base64,iVBORw0KGgo=",
+            phone_number="+91 98200 54321",
+            location="Pune, Maharashtra",
+            profession="Field Stringer",
+            organization="Loksatta",
+        )
+        self.assertEqual(selected["role"], "Field Stringer")
+        self.assertTrue(selected["is_journalist"])
+        self.assertEqual(selected["allowed_features"], ["dashboard", "human_review"])
 
 
 if __name__ == "__main__":

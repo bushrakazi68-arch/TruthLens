@@ -233,6 +233,7 @@ export const EvidenceReviewPage = ({
   evidenceStore,
   handleAddEvidence,
   onEvidenceChanged,
+  canEdit = true,
   setCurrentIncidentId,
   setPage,
   currentIncident,
@@ -241,6 +242,7 @@ export const EvidenceReviewPage = ({
   evidenceStore: EvidenceStore;
   handleAddEvidence: (text: string, extra?: { url?: string; domain?: string }) => void;
   onEvidenceChanged: () => void;
+  canEdit?: boolean;
   setCurrentIncidentId: (id: string) => void;
   setPage: (p: MainAppPage) => void;
 }) => {
@@ -449,49 +451,57 @@ export const EvidenceReviewPage = ({
               Inject your own evidence
             </div>
             <div className="flex flex-col gap-2.5">
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={2}
-                placeholder="Paste a short, factual statement from a trusted source (any supported language)…"
-                aria-label="Evidence text"
-                className="bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  value={draftUrl}
-                  onChange={(e) => setDraftUrl(e.target.value)}
-                  placeholder="Source link (optional)"
-                  aria-label="Source link"
-                  className="flex-1 bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
-                <select
-                  value={draftDomain}
-                  onChange={(e) => setDraftDomain(e.target.value as ClaimDomain | '')}
-                  aria-label="Subject of this evidence"
-                  className={selectClass(draftDomain !== '')}
-                >
-                  <option value="">Subject: detect automatically</option>
-                  {DOMAIN_ORDER.map((d) => (
-                    <option key={d} value={d}>
-                      {td(d)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleAddEvidence(draft, { url: draftUrl.trim(), domain: draftDomain });
-                    setDraft('');
-                    setDraftUrl('');
-                    setDraftDomain('');
-                  }}
-                  disabled={!draft.trim()}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-50 cursor-pointer"
-                >
-                  Index
-                </button>
-              </div>
+              {!canEdit ? (
+                <div className="px-3 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-400">
+                  {tr('View only permission — adding new evidence is disabled for your role.')}
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    rows={2}
+                    placeholder="Paste a short, factual statement from a trusted source (any supported language)…"
+                    aria-label="Evidence text"
+                    className="bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      value={draftUrl}
+                      onChange={(e) => setDraftUrl(e.target.value)}
+                      placeholder="Source link (optional)"
+                      aria-label="Source link"
+                      className="flex-1 bg-[var(--bg-sunken)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 text-xs text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    />
+                    <select
+                      value={draftDomain}
+                      onChange={(e) => setDraftDomain(e.target.value as ClaimDomain | '')}
+                      aria-label="Subject of this evidence"
+                      className={selectClass(draftDomain !== '')}
+                    >
+                      <option value="">Subject: detect automatically</option>
+                      {DOMAIN_ORDER.map((d) => (
+                        <option key={d} value={d}>
+                          {td(d)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAddEvidence(draft, { url: draftUrl.trim(), domain: draftDomain });
+                        setDraft('');
+                        setDraftUrl('');
+                        setDraftDomain('');
+                      }}
+                      disabled={!draft.trim()}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-50 cursor-pointer"
+                    >
+                      Index
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

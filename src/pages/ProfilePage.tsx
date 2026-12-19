@@ -18,7 +18,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import type { AuthUser, MainAppPage } from '../types';
+import { canEditFeature, type AuthUser, type MainAppPage } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { LANGUAGES, type Lang } from '../i18n/translations';
 import { useLanguage } from '../context/LanguageContext';
@@ -283,7 +283,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {!editing && (
+            {!canEditFeature(currentUser, 'profile') ? (
+              <span className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-xs font-medium">
+                {tr('View only')}
+              </span>
+            ) : !editing ? (
               <button
                 type="button"
                 onClick={startEditing}
@@ -292,7 +296,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <Edit3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>{tr('Edit Profile')}</span>
               </button>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={onLogout}

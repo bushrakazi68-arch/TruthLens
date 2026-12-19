@@ -19,7 +19,7 @@ import {
   UserCircle,
   Scale,
 } from 'lucide-react';
-import { MainAppPage, hasFeatureAccess, type AuthUser } from '../types';
+import { MainAppPage, canEditFeature, hasFeatureAccess, type AuthUser } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { LANGUAGES, PRIMARY_LANGUAGES } from '../i18n/translations';
@@ -525,6 +525,7 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
             </option>
           ))}
         </select>
+
         {isSyncing && (
           <span className="inline-flex items-center gap-1.5 text-[var(--accent-primary)]" role="status">
             <RefreshCw className="w-4 h-4 animate-spin" />
@@ -534,7 +535,23 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
           </span>
         )}
 
-        {hasFeatureAccess(currentUser, 'submit_claim') && (
+        {hasFeatureAccess(currentUser, 'pull_live') && canEditFeature(currentUser, 'pull_live') && (
+          <button
+            type="button"
+            onClick={() => onPullLive()}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 p-2 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[#14E6B8] transition-colors cursor-pointer disabled:opacity-55 shrink-0"
+            title={tr('Fetch fresh posts from NewsAPI, YouTube and RSS, then run the pipeline')}
+            aria-label="Pull live claims"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[#14E6B8]' : ''}`} />
+            {isSyncing && pullStatus ? (
+              <span className="max-w-[110px] truncate text-[11px] font-mono-code text-[#14E6B8]">{pullStatus}</span>
+            ) : null}
+          </button>
+        )}
+
+        {hasFeatureAccess(currentUser, 'submit_claim') && canEditFeature(currentUser, 'submit_claim') && (
           <button
             type="button"
             onClick={onOpenIngestModal}

@@ -28,6 +28,7 @@ import {
   MainAppPage,
   NewsVoteKind,
   UnclaimedNewsItem,
+  canEditFeature,
 } from '../types';
 
 interface HumanReviewPageProps {
@@ -59,6 +60,7 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
   handleReviewDecision,
   onRefreshClaimEvidence,
 }) => {
+  const canEditHumanReview = canEditFeature(currentUser, 'human_review');
   const { td, tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<'unclaimed' | 'pipeline'>('unclaimed');
   const [items, setItems] = useState<UnclaimedNewsItem[]>([]);
@@ -318,14 +320,16 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
 
         {activeTab === 'unclaimed' && currentUser && (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAddForm((v) => !v)}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{tr('Submit Unclaimed News / Topic')}</span>
-            </button>
+            {canEditHumanReview && (
+              <button
+                type="button"
+                onClick={() => setShowAddForm((v) => !v)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{tr('Submit Unclaimed News / Topic')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleSyncLive()}
@@ -529,10 +533,12 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={votingId === item.id || !currentUser}
+                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
                           title={!currentUser ? tr('Sign in to vote') : undefined}
                           onClick={() => void handleVote(item.id, 'claim')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
+                          } ${
                             item.viewer_vote === 'claim'
                               ? 'bg-rose-500/20 border-rose-500 text-rose-600 dark:text-rose-400'
                               : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-rose-500/50'
@@ -545,10 +551,12 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
 
                         <button
                           type="button"
-                          disabled={votingId === item.id || !currentUser}
+                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
                           title={!currentUser ? tr('Sign in to vote') : undefined}
                           onClick={() => void handleVote(item.id, 'authentic')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
+                          } ${
                             item.viewer_vote === 'authentic'
                               ? 'bg-emerald-500/20 border-emerald-500 text-emerald-700 dark:text-emerald-400'
                               : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-emerald-500/50'
@@ -561,10 +569,12 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
 
                         <button
                           type="button"
-                          disabled={votingId === item.id || !currentUser}
+                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
                           title={!currentUser ? tr('Sign in to vote') : undefined}
                           onClick={() => void handleVote(item.id, 'needs_review')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
+                          } ${
                             item.viewer_vote === 'needs_review'
                               ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-400'
                               : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-amber-500/50'
@@ -574,6 +584,7 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                           <span>{tr('Needs Deeper Check')}</span>
                           <span className="font-mono-code opacity-85">({vc.needs_review})</span>
                         </button>
+
 
                         <button
                           type="button"
@@ -592,6 +603,29 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                           <MessageSquarePlus className="w-3.5 h-3.5" />
                           <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
                         </button>
+
+                        {canEditHumanReview ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEvidenceOpen) {
+                                setOpenEvidenceFor(null);
+                              } else {
+                                setOpenEvidenceFor(item.id);
+                                setEvTopic(item.topic || '');
+                              }
+                            }}
+                            className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MessageSquarePlus className="w-3.5 h-3.5" />
+                            <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
+                          </button>
+                        ) : (
+                          <span className="sm:ml-auto px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-400">
+                            {tr('View only')}
+                          </span>
+                        )}
+
                       </div>
 
                       {/* Submit Evidence Drawer */}
@@ -817,20 +851,24 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                       </p>
 
                       <div className="flex flex-wrap gap-2 mt-4">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewDecision(inc.id, true)}
-                          className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] cursor-pointer"
-                        >
-                          {tr('Approve')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewDecision(inc.id, false)}
-                          className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-500/12 border border-rose-500/40 text-rose-700 dark:text-rose-300 cursor-pointer"
-                        >
-                          {tr('Reject')}
-                        </button>
+                        {canEditHumanReview && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleReviewDecision(inc.id, true)}
+                              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] cursor-pointer"
+                            >
+                              {tr('Approve')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReviewDecision(inc.id, false)}
+                              className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-500/12 border border-rose-500/40 text-rose-700 dark:text-rose-300 cursor-pointer"
+                            >
+                              {tr('Reject')}
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => openClaim(inc.id)}

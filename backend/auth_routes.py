@@ -11,6 +11,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 import auth as auth_svc
+import security as sec_svc
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -21,6 +22,7 @@ class RegisterRequest(BaseModel):
     email: str
     password: str
     is_journalist: bool = False
+    role_id: str = ""
     id_card_photo: str = ""
     phone_number: str = ""
     location: str = ""
@@ -42,6 +44,16 @@ class OtpVerifyRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class SelectRoleRequest(BaseModel):
+    account_type: str = ""
+    role_id: str = ""
+    id_card_photo: str = ""
+    phone_number: str = ""
+    location: str = ""
+    profession: str = ""
+    organization: str = ""
 
 
 class UpdateProfileRequest(BaseModel):
@@ -67,6 +79,8 @@ class AdminBulkActionRequest(BaseModel):
 class CreateRoleRequest(BaseModel):
     name: str
     features: list[str]
+    feature_permissions: dict[str, str] = {}
+    requires_verification: bool | None = None
 
 
 def _public_origin(request: Request) -> str:
@@ -121,6 +135,15 @@ def get_auth_config(request: Request):
     }
 
 
+@router.get("/roles")
+def list_public_signup_roles():
+    """Return all Admin-configured roles so manual signup and post-Google forms update automatically."""
+    return {
+        "roles": auth_svc.admin_list_roles(),
+        "available_features": auth_svc.WEBSITE_FEATURES,
+    }
+
+
 @router.get("/me")
 def get_current_user(request: Request, response: Response):
     token = _extract_jwt(request)
@@ -150,10 +173,27 @@ def get_profile(request: Request, response: Response):
 @router.put("/profile")
 def update_profile(payload: UpdateProfileRequest, request: Request, response: Response):
     claims = _require_authenticated_claims(request, response)
+    current = auth_svc.get_user_by_id(str(claims["sub"]))
+    if not current:
+        raise HTTPException(status_code=401, detail="Please sign in again to continue.")
+    perms = current.get("feature_permissions")
+    if isinstance(perms, dict) and perms.get("profile") == "view":
+        raise HTTPException(
+            status_code=403,
+            detail="Your role has view-only permission for User Profile.",
+        )
     try:
         user = auth_svc.update_user_profile(str(claims["sub"]), payload.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sec_svc.record_system_audit(
+        actor=user.get("email") or user.get("name") or str(claims["sub"]),
+        role=str(user.get("role") or "user"),
+        action="auth.profile_update",
+        target=str(user.get("id") or ""),
+        details=f"Updated profile for {user.get('name', '')}",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {"user": user, "expires_at": int(claims["exp"])}
 
 
@@ -198,6 +238,7 @@ def register(payload: RegisterRequest, request: Request, response: Response):
             email=payload.email,
             password=payload.password,
             is_journalist=payload.is_journalist,
+            role_id=payload.role_id,
             id_card_photo=payload.id_card_photo,
             phone_number=payload.phone_number,
             location=payload.location,
@@ -208,6 +249,14 @@ def register(payload: RegisterRequest, request: Request, response: Response):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     token, exp = _issue_jwt_cookie(response, user, request)
+    sec_svc.record_system_audit(
+        actor=user.get("email") or user.get("name") or user.get("id", ""),
+        role=str(user.get("role") or "user"),
+        action="auth.register",
+        target=str(user.get("id") or ""),
+        details=f"Registered account with role {user.get('role', '')}",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {"user": user, "token": token, "expires_at": exp}
 
 
@@ -216,14 +265,69 @@ def login(payload: LoginRequest, request: Request, response: Response):
     try:
         user = auth_svc.authenticate_local_user(payload.email, payload.password)
     except ValueError as exc:
+        sec_svc.record_system_audit(
+            actor=payload.email or "unknown",
+            role="anonymous",
+            action="auth.login_failed",
+            target=payload.email or "",
+            details="Invalid credentials or suspended account",
+            ip=sec_svc.client_ip_from_request(request),
+        )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     token, exp = _issue_jwt_cookie(response, user, request)
+    sec_svc.record_system_audit(
+        actor=user.get("email") or user.get("name") or user.get("id", ""),
+        role=str(user.get("role") or "user"),
+        action="auth.login",
+        target=str(user.get("id") or ""),
+        details="User signed in",
+        ip=sec_svc.client_ip_from_request(request),
+    )
+    return {"user": user, "token": token, "expires_at": exp}
+
+
+@router.post("/select-role")
+def select_role(payload: SelectRoleRequest, request: Request, response: Response):
+    claims = _require_authenticated_claims(request, response)
+    try:
+        user = auth_svc.select_user_role(
+            user_id=str(claims["sub"]),
+            account_type=payload.account_type,
+            role_id=payload.role_id,
+            id_card_photo=payload.id_card_photo,
+            phone_number=payload.phone_number,
+            location=payload.location,
+            profession=payload.profession,
+            organization=payload.organization,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    token, exp = _issue_jwt_cookie(response, user, request)
+    sec_svc.record_system_audit(
+        actor=user.get("email") or user.get("name") or user.get("id", ""),
+        role=str(user.get("role") or "user"),
+        action="auth.select_role",
+        target=str(user.get("id") or ""),
+        details=f"Selected role {user.get('role', '')}",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {"user": user, "token": token, "expires_at": exp}
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response):
+    tok = _extract_jwt(request)
+    claims, _ = auth_svc.decode_jwt_token(tok)
     response.delete_cookie(key=auth_svc.SESSION_COOKIE_NAME, path="/")
+    if claims:
+        sec_svc.record_system_audit(
+            actor=str(claims.get("name") or claims.get("sub") or "user"),
+            role=str(claims.get("role") or "user"),
+            action="auth.logout",
+            target=str(claims.get("sub") or ""),
+            details="User signed out",
+            ip=sec_svc.client_ip_from_request(request),
+        )
     return {"ok": True}
 
 
@@ -333,6 +437,14 @@ def admin_login(payload: AdminLoginRequest, request: Request, response: Response
     try:
         admin = auth_svc.authenticate_admin(payload.username, payload.password)
     except ValueError as exc:
+        sec_svc.record_system_audit(
+            actor=payload.username or "unknown",
+            role="anonymous",
+            action="admin.login_failed",
+            target="admin_panel",
+            details="Failed admin login attempt",
+            ip=sec_svc.client_ip_from_request(request),
+        )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     token, exp = auth_svc.create_admin_jwt(admin["username"])
     is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme) == "https"
@@ -345,13 +457,39 @@ def admin_login(payload: AdminLoginRequest, request: Request, response: Response
         secure=is_https,
         path="/",
     )
+    sec_svc.record_system_audit(
+        actor=admin["username"],
+        role="admin",
+        action="admin.login",
+        target="admin_panel",
+        details="Admin signed in",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {"admin": admin, "token": token, "expires_at": exp}
 
 
 @admin_router.post("/logout")
-def admin_logout(response: Response):
+def admin_logout(request: Request, response: Response):
+    tok = _extract_jwt(request, auth_svc.ADMIN_COOKIE_NAME)
+    claims, _ = auth_svc.decode_admin_jwt(tok)
     response.delete_cookie(key=auth_svc.ADMIN_COOKIE_NAME, path="/")
+    if claims:
+        sec_svc.record_system_audit(
+            actor=str(claims.get("name") or "admin"),
+            role="admin",
+            action="admin.logout",
+            target="admin_panel",
+            details="Admin signed out",
+            ip=sec_svc.client_ip_from_request(request),
+        )
     return {"ok": True}
+
+
+@admin_router.get("/audit-logs")
+def admin_audit_logs(request: Request, response: Response, limit: int = 200, q: str = ""):
+    _require_admin_claims(request, response)
+    logs = sec_svc.list_system_audit_logs(limit=limit, action_filter=q)
+    return {"logs": logs, "count": len(logs)}
 
 
 @admin_router.get("/users")
@@ -368,7 +506,7 @@ def admin_users_list(request: Request, response: Response):
 
 @admin_router.post("/users/action")
 def admin_users_action(payload: AdminBulkActionRequest, request: Request, response: Response):
-    _require_admin_claims(request, response)
+    claims = _require_admin_claims(request, response)
     try:
         result = auth_svc.admin_execute_user_action(
             payload.user_ids,
@@ -377,6 +515,15 @@ def admin_users_action(payload: AdminBulkActionRequest, request: Request, respon
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sec_svc.record_system_audit(
+        actor=str(claims.get("name") or "admin"),
+        role="admin",
+        action="admin.user_action",
+        target=f"{len(payload.user_ids)} user(s)",
+        details=f"action={payload.action}, affected={result.get('affected', 0)}"
+        + (f", badge={payload.assigned_badge}" if payload.assigned_badge else ""),
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return result
 
 
@@ -391,11 +538,24 @@ def admin_roles_list(request: Request, response: Response):
 
 @admin_router.post("/roles")
 def admin_roles_create(payload: CreateRoleRequest, request: Request, response: Response):
-    _require_admin_claims(request, response)
+    claims = _require_admin_claims(request, response)
     try:
-        role = auth_svc.admin_create_role(payload.name, payload.features)
+        role = auth_svc.admin_create_role(
+            payload.name,
+            payload.features,
+            feature_permissions=payload.feature_permissions,
+            requires_verification=bool(payload.requires_verification),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sec_svc.record_system_audit(
+        actor=str(claims.get("name") or "admin"),
+        role="admin",
+        action="admin.role_create",
+        target=role["name"],
+        details=f"Created role {role['id']} with {len(role['features'])} feature(s)",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {
         "role": role,
         "roles": auth_svc.admin_list_roles(),
@@ -405,11 +565,25 @@ def admin_roles_create(payload: CreateRoleRequest, request: Request, response: R
 
 @admin_router.put("/roles/{role_id}")
 def admin_roles_update(role_id: str, payload: CreateRoleRequest, request: Request, response: Response):
-    _require_admin_claims(request, response)
+    claims = _require_admin_claims(request, response)
     try:
-        role = auth_svc.admin_update_role(role_id, payload.name, payload.features)
+        role = auth_svc.admin_update_role(
+            role_id,
+            payload.name,
+            payload.features,
+            feature_permissions=payload.feature_permissions,
+            requires_verification=payload.requires_verification,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sec_svc.record_system_audit(
+        actor=str(claims.get("name") or "admin"),
+        role="admin",
+        action="admin.role_update",
+        target=role["name"],
+        details=f"Updated role {role['id']} ({len(role['features'])} feature(s))",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {
         "role": role,
         "roles": auth_svc.admin_list_roles(),
@@ -419,11 +593,19 @@ def admin_roles_update(role_id: str, payload: CreateRoleRequest, request: Reques
 
 @admin_router.delete("/roles/{role_id}")
 def admin_roles_delete(role_id: str, request: Request, response: Response):
-    _require_admin_claims(request, response)
+    claims = _require_admin_claims(request, response)
     try:
         auth_svc.admin_delete_role(role_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sec_svc.record_system_audit(
+        actor=str(claims.get("name") or "admin"),
+        role="admin",
+        action="admin.role_delete",
+        target=role_id,
+        details=f"Deleted role {role_id}",
+        ip=sec_svc.client_ip_from_request(request),
+    )
     return {
         "ok": True,
         "roles": auth_svc.admin_list_roles(),

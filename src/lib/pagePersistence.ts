@@ -7,6 +7,7 @@ export const VOICE_OPEN_STORAGE_KEY = 'truthlens_voice_open';
 const VALID_PAGES: ReadonlySet<MainAppPage> = new Set<MainAppPage>([
   'home',
   'auth',
+  'role_select',
   'profile',
   'admin',
   'dashboard',

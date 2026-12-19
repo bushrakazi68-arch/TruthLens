@@ -52,7 +52,7 @@ class FinalizeReportRequest(BaseModel):
     report_body: str
 
 
-def _require_professional_reviewer(request: Request, response: Response) -> dict[str, Any]:
+def _require_professional_reviewer(request: Request, response: Response, *, require_edit: bool = False) -> dict[str, Any]:
     claims = _require_authenticated_claims(request, response)
     user = auth_svc.get_user_by_id(claims["sub"])
     if not user:
@@ -63,6 +63,13 @@ def _require_professional_reviewer(request: Request, response: Response) -> dict
             status_code=403,
             detail="Only verified professionals or roles granted Human Review access can view and vote here.",
         )
+    if require_edit:
+        perms = user.get("feature_permissions")
+        if isinstance(perms, dict) and perms.get("human_review") == "view":
+            raise HTTPException(
+                status_code=403,
+                detail="Your role has view-only permission for Human Review & Voting.",
+            )
     return user
 
 
@@ -92,7 +99,7 @@ def refresh_live_unclaimed_news(request: Request, response: Response):
 
 @user_router.post("/items")
 def create_review_queue_item(payload: CreateNewsItemRequest, request: Request, response: Response):
-    user = _require_professional_reviewer(request, response)
+    user = _require_professional_reviewer(request, response, require_edit=True)
     try:
         item = rq_svc.create_unclaimed_news(
             headline=payload.headline,
@@ -108,7 +115,7 @@ def create_review_queue_item(payload: CreateNewsItemRequest, request: Request, r
 
 @user_router.post("/items/{news_id}/vote")
 def vote_on_unclaimed_news(news_id: str, payload: VoteNewsRequest, request: Request, response: Response):
-    user = _require_professional_reviewer(request, response)
+    user = _require_professional_reviewer(request, response, require_edit=True)
     try:
         item = rq_svc.cast_vote(news_id, user["id"], payload.vote)
     except ValueError as exc:
@@ -118,7 +125,7 @@ def vote_on_unclaimed_news(news_id: str, payload: VoteNewsRequest, request: Requ
 
 @user_router.post("/items/{news_id}/evidence")
 def submit_journalist_evidence(news_id: str, payload: SubmitEvidenceRequest, request: Request, response: Response):
-    user = _require_professional_reviewer(request, response)
+    user = _require_professional_reviewer(request, response, require_edit=True)
     try:
         item = rq_svc.submit_evidence(
             news_id=news_id,

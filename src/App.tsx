@@ -32,6 +32,9 @@ const UploadVerifyPage = lazy(() =>
 const AuthPage = lazy(() =>
   import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })),
 );
+const RoleSelectionPage = lazy(() =>
+  import('./pages/RoleSelectionPage').then((m) => ({ default: m.RoleSelectionPage })),
+);
 const ProfilePage = lazy(() =>
   import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
@@ -57,6 +60,7 @@ import {
   Platform, 
   SystemMetrics,
   MainAppPage,
+  canEditFeature,
   hasFeatureAccess,
 } from './types';
 import { CheckCircle2 } from 'lucide-react';
@@ -226,7 +230,7 @@ function MisinformationContainmentApp() {
           clearPersistedNavigation(window.sessionStorage);
           setActivePage('auth');
         } else if (oauthStatus === 'success' && user) {
-          setActivePage('dashboard');
+          setActivePage(user.role_selection_done ? firstAllowedPage(user) : 'role_select');
           showToast(`Signed in as ${user.name}`, 'success');
         }
       })
@@ -498,7 +502,13 @@ function MisinformationContainmentApp() {
     }
   };
 
+
   const handlePullLiveSignals = async (choice: PullChoice = pullChoice) => {
+    if (!canEditFeature(currentUser, 'pull_live')) {
+      showToast('Your role has view-only permission for Pull Live Signals.', 'info');
+      return;
+    }
+
     if (isProcessing) return;
     setIsProcessing(true);
     setPullProgress('');
@@ -539,6 +549,9 @@ function MisinformationContainmentApp() {
   // Handle Submit Custom Claim
   // Returns null on success, or a sentence for the modal to show.
   const handleSubmitClaim = async (payload: IngestPayload): Promise<string | null> => {
+    if (!canEditFeature(currentUser, 'submit_claim')) {
+      return 'Your role has view-only permission for Submit Claim.';
+    }
     setIsProcessing(true);
     try {
       const response = await fetch('/api/pipeline/run', {
@@ -652,6 +665,11 @@ function MisinformationContainmentApp() {
 
   // Real human-review decision → persisted in Neo4j via the backend.
   const handleReviewDecision = async (incidentId: string, approved: boolean) => {
+    const gateFeature = activePage === 'human_review' ? 'human_review' : 'counter_narrative';
+    if (!canEditFeature(currentUser, gateFeature)) {
+      showToast('Your role has view-only permission for review decisions.', 'info');
+      return;
+    }
     setIncidents((prev) =>
       prev.map((inc) =>
         inc.id === incidentId
@@ -684,6 +702,10 @@ function MisinformationContainmentApp() {
 
   // Index a piece of evidence the user typed in (with its source link, if given).
   const handleAddEvidence = async (text: string, extra?: { url?: string; domain?: string }) => {
+    if (!canEditFeature(currentUser, 'evidence_review')) {
+      showToast('Your role has view-only permission for Evidence Review.', 'info');
+      return;
+    }
     const clean = text.trim();
     if (!clean) return;
     try {
@@ -810,7 +832,17 @@ function MisinformationContainmentApp() {
 
   useEffect(() => {
     if (!currentUser) return;
-    if (activePage === 'home' || activePage === 'auth' || activePage === 'admin' || activePage === 'profile') {
+    if (
+      activePage === 'home' ||
+      activePage === 'auth' ||
+      activePage === 'role_select' ||
+      activePage === 'admin' ||
+      activePage === 'profile'
+    ) {
+      return;
+    }
+    if (!currentUser.role_selection_done) {
+      setActivePage('role_select');
       return;
     }
     if (!hasFeatureAccess(currentUser, activePage)) {
@@ -835,9 +867,30 @@ function MisinformationContainmentApp() {
             setCurrentUser(user);
             setAuthTokenExpiresAt(typeof expiresAt === 'number' ? expiresAt : null);
             setAuthError('');
-            setActivePage(firstAllowedPage(user));
+            setActivePage(user.role_selection_done ? firstAllowedPage(user) : 'role_select');
             showToast(`Signed in as ${user.name}`, 'success');
           }}
+          onNavigate={setActivePage}
+        />
+      </Suspense>
+    );
+  } else if (activePage === 'role_select') {
+    content = (
+      <Suspense fallback={<div className="min-h-screen hero-atmosphere" />}>
+        <RoleSelectionPage
+          currentUser={currentUser}
+          onRoleSelected={(updatedUser, expiresAt) => {
+            setCurrentUser(updatedUser);
+            if (typeof expiresAt === 'number') setAuthTokenExpiresAt(expiresAt);
+            setActivePage(firstAllowedPage(updatedUser));
+            showToast(
+              updatedUser.is_journalist
+                ? 'Journalist credentials submitted to Admin; entering workspace'
+                : 'Continuing as Civilian',
+              'success',
+            );
+          }}
+          onLogout={handleLogout}
           onNavigate={setActivePage}
         />
       </Suspense>
@@ -1001,6 +1054,7 @@ function MisinformationContainmentApp() {
                       refreshEvidence();
                       refreshClaims(true);
                     }}
+                    canEdit={canEditFeature(currentUser, 'evidence_review')}
                     setCurrentIncidentId={setCurrentIncidentId}
                     setPage={setActivePage}
                   />
@@ -1024,11 +1078,13 @@ function MisinformationContainmentApp() {
                     setCurrentIncidentId={setCurrentIncidentId}
                     handleReviewDecision={handleReviewDecision}
                     onRefreshClaimEvidence={handleRefreshClaimEvidence}
+                    canEdit={canEditFeature(currentUser, 'counter_narrative')}
                     setPage={setActivePage}
                   />
                 )}
                 {activePage === 'upload_verify' && (
                   <UploadVerifyPage
+                    canEdit={canEditFeature(currentUser, 'upload_verify')}
                     onIncidentStored={(inc) => {
                       if (inc) {
                         setIncidents((prev) => [inc, ...prev.filter((i) => i.id !== inc.id)]);
@@ -1086,6 +1142,7 @@ function MisinformationContainmentApp() {
       {currentUser &&
         activePage !== 'home' &&
         activePage !== 'auth' &&
+        activePage !== 'role_select' &&
         activePage !== 'admin' &&
         hasFeatureAccess(currentUser, 'voice_ai') && <GlobalVoiceAssistant />}
     </>
