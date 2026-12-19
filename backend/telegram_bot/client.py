@@ -133,6 +133,9 @@ class TelegramBotClient:
             desc = res.get("description", "")
             if desc:
                 logger.warning("getUpdates failed: %s", desc)
+                if "conflict" in desc.lower():
+                    import time as _time
+                    _time.sleep(5.0)
         return []
 
     def send_chat_action(self, chat_id: int | str, action: str = "typing") -> None:
