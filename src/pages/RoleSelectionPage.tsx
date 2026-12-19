@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import {
+  roleRequiresVerification,
   summarizeRoleAccess,
   type AuthUser,
   type MainAppPage,
@@ -113,9 +114,7 @@ export const RoleSelectionPage: React.FC<RoleSelectionPageProps> = ({
 
   const submitRole = async (role: RoleDefinition) => {
     setError('');
-    const needsVerif = Boolean(
-      role.requires_verification || role.id === 'role_professional_journalist',
-    );
+    const needsVerif = roleRequiresVerification(role);
     if (needsVerif) {
       const err = validateJournalistForm(journalistForm, tr);
       if (err) {
@@ -279,9 +278,7 @@ export const RoleSelectionPage: React.FC<RoleSelectionPageProps> = ({
 
               <div className={`grid grid-cols-1 ${roles.length >= 3 ? 'md:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
                 {roles.map((role) => {
-                  const needsVerif = Boolean(
-                    role.requires_verification || role.id === 'role_professional_journalist',
-                  );
+                  const needsVerif = roleRequiresVerification(role);
                   const isCitizen = role.id === 'role_general_citizen';
                   const isCustom = !isCitizen && role.id !== 'role_professional_journalist';
                   const stats = summarizeRoleAccess(role);

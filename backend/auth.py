@@ -465,7 +465,7 @@ def _validate_journalist_credentials(
     clean_photo = _clean_id_card_photo(id_card_photo)
     if not clean_photo:
         raise ValueError("ID card photo is required to continue as a journalist.")
-    clean_phone = normalize_phone(phone_number)
+    clean_phone = normalize_phone(phone_number) if (phone_number or "").strip() else ""
     if len(clean_loc) < 2:
         raise ValueError("Location is required to continue as a journalist.")
     if len(clean_prof) < 2:
@@ -754,17 +754,36 @@ def get_user_by_id(user_id: str) -> dict[str, Any] | None:
     if not user_id:
         return None
     with _DB_LOCK:
-        rec = _with_neo4j_retry(
-            lambda session: session.run(
+        def _load(session):
+            rec = session.run(
                 "MATCH (u:AppUser {id: $id}) RETURN u LIMIT 1",
                 id=user_id,
             ).single()
-        )
-    if not rec:
+            if not rec:
+                return None, None
+            base_user = _public_user(rec["u"])
+            rid = str(base_user.get("assigned_role_id") or "").strip()
+            rname = str(base_user.get("role") or "").strip().lower()
+            role_rec = None
+            if rid or rname:
+                role_rec = session.run(
+                    "MATCH (r:AppRole) WHERE r.id = $rid OR toLower(r.name) = $rname RETURN r LIMIT 1",
+                    rid=rid,
+                    rname=rname,
+                ).single()
+            return base_user, role_rec
+
+        user, role_rec = _with_neo4j_retry(_load)
+    if not user:
         return None
-    user = _public_user(rec["u"])
     if user.get("account_status") == "suspended":
         return None
+    if role_rec:
+        live_role = _parse_role_node(role_rec["r"])
+        user["role"] = live_role["name"]
+        user["assigned_role_id"] = live_role["id"]
+        user["allowed_features"] = list(live_role["features"])
+        user["feature_permissions"] = dict(live_role["feature_permissions"])
     return user
 
 
@@ -1239,13 +1258,16 @@ def _parse_role_node(node: Any) -> dict[str, Any]:
         for fid in features
     }
     role_id = str(props.get("id", ""))
+    role_name = str(props.get("name", ""))
     if "requires_verification" in props:
         req_verif = bool(props.get("requires_verification"))
     else:
         req_verif = role_id == "role_professional_journalist"
+    if not req_verif and re.search(r"\b(analyst|reviewer|journalist)\b", role_name, re.I):
+        req_verif = True
     return {
         "id": role_id,
-        "name": str(props.get("name", "")),
+        "name": role_name,
         "features": features,
         "feature_permissions": perms,
         "requires_verification": req_verif,

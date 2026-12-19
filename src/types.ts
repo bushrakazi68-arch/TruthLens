@@ -44,6 +44,13 @@ export function summarizeRoleAccess(role: RoleDefinition): { total: number; view
   return { total: feats.length, viewOnly, viewEdit };
 }
 
+export function roleRequiresVerification(role: RoleDefinition | null | undefined): boolean {
+  if (!role) return false;
+  if (role.requires_verification) return true;
+  if (role.id === 'role_professional_journalist') return true;
+  return /\b(analyst|reviewer|journalist)\b/i.test(role.name || '');
+}
+
 export interface AuthUser {
   id: string;
   name: string;
