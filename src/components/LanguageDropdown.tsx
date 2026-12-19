@@ -44,6 +44,7 @@ export const LanguageDropdown: React.FC<LanguageDropdownProps> = ({ variant = 'w
       </select>
 
       <ChevronDown
+        aria-hidden="true"
         className={`w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none ${
           variant === 'hero' ? 'text-[var(--ln-body)]' : 'text-[var(--text-muted)]'
         }`}

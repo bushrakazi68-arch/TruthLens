@@ -65,10 +65,16 @@ def _require_professional_reviewer(request: Request, response: Response, *, requ
         )
     if require_edit:
         perms = user.get("feature_permissions")
+        role_name = str(user.get("role") or "").strip().lower()
         if isinstance(perms, dict) and perms.get("human_review") == "view":
             raise HTTPException(
                 status_code=403,
                 detail="Your role has view-only permission for Human Review & Voting.",
+            )
+        if "reviewer" in role_name:
+            raise HTTPException(
+                status_code=403,
+                detail="Reviewers cannot vote or submit evidence on live unclaimed news; view-only access is enforced.",
             )
     return user
 
