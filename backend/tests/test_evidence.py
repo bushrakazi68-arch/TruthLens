@@ -504,10 +504,17 @@ class TestEvidenceApi(unittest.TestCase):
         import main
         cls.main = main
 
+    @staticmethod
+    def _req_resp(path: str = "/api/evidence", method: str = "POST"):
+        from starlette.requests import Request
+        from starlette.responses import Response
+        return Request({"type": "http", "method": method, "path": path, "headers": [], "client": ("127.0.0.1", 0)}), Response()
+
     def test_TC325_an_injected_snippet_is_marked_as_added_by_the_user_with_its_link(self):
         m = self.main
+        req, resp = self._req_resp("/api/evidence", "POST")
         with mock.patch.object(m, "add_document") as add, mock.patch.object(m, "count_documents", return_value=5):
-            out = m.add_evidence("WHO says the vaccine is safe", url="https://who.int/x", domain="public_health")
+            out = m.add_evidence(req, resp, "WHO says the vaccine is safe", url="https://who.int/x", domain="public_health")
         kw = add.call_args.kwargs
         self.assertTrue(out["ok"])
         self.assertEqual(kw["source_type"], "user")
@@ -518,20 +525,23 @@ class TestEvidenceApi(unittest.TestCase):
 
     def test_TC326_injecting_telugu_text_records_telugu(self):
         m = self.main
+        req, resp = self._req_resp("/api/evidence", "POST")
         with mock.patch.object(m, "add_document") as add, mock.patch.object(m, "count_documents", return_value=1):
-            m.add_evidence("తెలంగాణలో నిపా వైరస్ అలర్ట్ కొనసాగుతోంది")
+            m.add_evidence(req, resp, "తెలంగాణలో నిపా వైరస్ అలర్ట్ కొనసాగుతోంది")
         self.assertEqual(add.call_args.kwargs["language"], "te")
 
     def test_TC327_blank_text_is_refused(self):
-        self.assertFalse(self.main.add_evidence("   ")["ok"])
+        req, resp = self._req_resp("/api/evidence", "POST")
+        self.assertFalse(self.main.add_evidence(req, resp, "   ")["ok"])
 
     def test_TC328_listing_reports_counts_by_source_type_and_the_available_sources(self):
         m = self.main
+        req, resp = self._req_resp("/api/evidence", "GET")
         docs = [{"id": "a", "source_type": "live"}, {"id": "b", "source_type": "live"}, {"id": "c", "source_type": "user"}]
         with mock.patch.object(m, "list_documents", return_value=docs), \
              mock.patch.object(m, "claim_usage_by_evidence", return_value={"a": [{"id": "clm-1"}]}), \
              mock.patch.object(m, "count_documents", return_value=3):
-            out = m.get_evidence()
+            out = m.get_evidence(req, resp)
         self.assertEqual(out["by_source_type"], {"live": 2, "user": 1})
         self.assertEqual(out["documents"][0]["used_by"], [{"id": "clm-1"}])
         self.assertEqual(out["documents"][2]["used_by"], [])
@@ -542,6 +552,7 @@ class TestEvidenceApi(unittest.TestCase):
 
     def _refresh(self, draft, claims=None):
         m = self.main
+        req, resp = self._req_resp("/api/claims/clm-1/evidence/refresh", "POST")
         found = ef.LiveEvidence(docs=LIVE, counts={"rss": 1})
         with mock.patch.object(m, "list_claims", return_value=claims if claims is not None else [self.CLAIM]), \
              mock.patch.object(m.evidence_fetcher, "gather_live_evidence", return_value=found) as gather, \
@@ -549,7 +560,7 @@ class TestEvidenceApi(unittest.TestCase):
              mock.patch.object(m, "draft_narrative", **draft), \
              mock.patch.object(m, "upsert_claim") as upsert, \
              mock.patch.object(m, "create_audit_event") as audit:
-            out = m.refresh_claim_evidence("clm-1")
+            out = m.refresh_claim_evidence("clm-1", req, resp)
         self.stored = store.call_args.args[0] if store.called else None
         return out, gather, upsert, audit
 
@@ -577,32 +588,35 @@ class TestEvidenceApi(unittest.TestCase):
     def test_TC331_an_unknown_claim_is_a_404(self):
         from fastapi import HTTPException
         m = self.main
+        req, resp = self._req_resp("/api/claims/clm-none/evidence/refresh", "POST")
         with mock.patch.object(m, "list_claims", return_value=[]):
             with self.assertRaises(HTTPException) as ctx:
-                m.refresh_claim_evidence("clm-none")
+                m.refresh_claim_evidence("clm-none", req, resp)
         self.assertEqual(ctx.exception.status_code, 404)
 
     def test_TC332_bulk_refresh_targets_only_claims_without_a_drafted_narrative(self):
         m = self.main
+        req, resp = self._req_resp("/api/evidence/refresh", "POST")
         claims = [{**self.CLAIM, "id": "a", "narrative_status": "drafted"},
                   {**self.CLAIM, "id": "b", "narrative_status": "no_evidence"},
                   {**self.CLAIM, "id": "c"}]
         m._evidence_run.update(state="idle")
         with mock.patch.object(m, "list_claims", return_value=claims), \
              mock.patch.object(m.threading, "Thread") as thread:
-            out = m.refresh_all_evidence()
+            out = m.refresh_all_evidence(req, resp)
         self.assertEqual(out["total"], 2)
         self.assertEqual([c["id"] for c in thread.call_args.kwargs["args"][0]], ["b", "c"])
         m._evidence_run.update(state="idle")
         with mock.patch.object(m, "list_claims", return_value=claims), mock.patch.object(m.threading, "Thread") as t2:
-            self.assertEqual(m.refresh_all_evidence(all_claims=True)["total"], 3)
+            self.assertEqual(m.refresh_all_evidence(req, resp, all_claims=True)["total"], 3)
         m._evidence_run.update(state="idle")
 
     def test_TC333_a_bulk_refresh_already_running_is_not_started_twice(self):
         m = self.main
+        req, resp = self._req_resp("/api/evidence/refresh", "POST")
         m._evidence_run.update(state="running", total=4, done=1)
         with mock.patch.object(m.threading, "Thread") as thread, mock.patch.object(m, "list_claims") as lc:
-            out = m.refresh_all_evidence()
+            out = m.refresh_all_evidence(req, resp)
         self.assertFalse(out["started"])
         thread.assert_not_called()
         lc.assert_not_called()

@@ -315,16 +315,36 @@ def require_feature_access(
     allowed = user.get("allowed_features")
     if isinstance(allowed, list):
         matched = [fid for fid in required if fid in allowed]
+        role_name = str(user.get("role") or "Unknown")
+        req_label = ", ".join(required)
         if not matched:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Your role ({user.get('role', 'Unknown')}) does not have access to this action.",
+            detail = (
+                f"You are not authorized for this role. "
+                f"Your role ({role_name}) does not have access to this action ({req_label})."
             )
+            record_system_audit(
+                actor=str(user.get("email") or user.get("name") or user.get("id") or "unknown"),
+                role=role_name,
+                action="access.denied",
+                target=request.url.path,
+                details=detail,
+                ip=client_ip_from_request(request),
+            )
+            raise HTTPException(status_code=403, detail=detail)
         if require_edit:
             perms = user.get("feature_permissions")
             if isinstance(perms, dict) and all(perms.get(fid) == "view" for fid in matched):
-                raise HTTPException(
-                    status_code=403,
-                    detail=f"Your role ({user.get('role', 'Unknown')}) has view-only permission for this action.",
+                detail = (
+                    f"You are not authorized for this role action. "
+                    f"Your role ({role_name}) has view-only permission for {req_label}."
                 )
+                record_system_audit(
+                    actor=str(user.get("email") or user.get("name") or user.get("id") or "unknown"),
+                    role=role_name,
+                    action="access.denied",
+                    target=request.url.path,
+                    details=detail,
+                    ip=client_ip_from_request(request),
+                )
+                raise HTTPException(status_code=403, detail=detail)
     return user

@@ -11,7 +11,8 @@ export type MainAppPage =
   | 'spread_intelligence'
   | 'evidence_review'
   | 'human_review'
-  | 'counter_narrative';
+  | 'counter_narrative'
+  | 'forbidden';
 
 export type FeaturePermissionMode = 'view' | 'view_edit';
 

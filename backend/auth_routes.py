@@ -166,7 +166,7 @@ def get_current_user(request: Request, response: Response):
 @router.get("/profile")
 def get_profile(request: Request, response: Response):
     claims = _require_authenticated_claims(request, response)
-    user = auth_svc.get_user_by_id(str(claims["sub"]))
+    user = sec_svc.require_feature_access(request, response, "profile", require_edit=False, allow_anonymous=False)
     if not user:
         response.delete_cookie(key=auth_svc.SESSION_COOKIE_NAME, path="/")
         raise HTTPException(status_code=401, detail="Account session no longer valid.")
@@ -176,15 +176,9 @@ def get_profile(request: Request, response: Response):
 @router.put("/profile")
 def update_profile(payload: UpdateProfileRequest, request: Request, response: Response):
     claims = _require_authenticated_claims(request, response)
-    current = auth_svc.get_user_by_id(str(claims["sub"]))
+    current = sec_svc.require_feature_access(request, response, "profile", require_edit=True, allow_anonymous=False)
     if not current:
         raise HTTPException(status_code=401, detail="Please sign in again to continue.")
-    perms = current.get("feature_permissions")
-    if isinstance(perms, dict) and perms.get("profile") == "view":
-        raise HTTPException(
-            status_code=403,
-            detail="Your role has view-only permission for User Profile.",
-        )
     try:
         user = auth_svc.update_user_profile(str(claims["sub"]), payload.model_dump())
     except ValueError as exc:
