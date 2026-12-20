@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Award,
   BadgeCheck,
+  Bell,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -16,12 +17,23 @@ import {
   Phone,
   Save,
   User as UserIcon,
+  Volume2,
   X,
 } from 'lucide-react';
 import { canEditFeature, type AuthUser, type MainAppPage } from '../types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { LANGUAGES, type Lang } from '../i18n/translations';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  isFactCheckerOrJournalist,
+  loadAlertPreferences,
+  saveAlertPreferences,
+  triggerAlertCue,
+  unlockAlertAudio,
+  type AlertMinSeverity,
+  type AlertPreferences,
+  type AlertVoiceLanguage,
+} from '../lib/alertCue';
 
 interface ProfilePageProps {
   currentUser: AuthUser | null;
@@ -30,6 +42,146 @@ interface ProfilePageProps {
   onSessionExpired?: () => void;
   onNavigate: (page: MainAppPage) => void;
 }
+
+const AlertPreferencesCard: React.FC<{ currentUser: AuthUser }> = ({ currentUser }) => {
+  const { tr, lang } = useLanguage();
+  const [prefs, setPrefs] = useState<AlertPreferences>(() => loadAlertPreferences(currentUser));
+  const isPro = isFactCheckerOrJournalist(currentUser);
+
+  useEffect(() => {
+    setPrefs(loadAlertPreferences(currentUser));
+  }, [currentUser.id, currentUser.role, currentUser.is_journalist]);
+
+  const updatePrefs = (patch: Partial<AlertPreferences>) => {
+    const next: AlertPreferences = { ...prefs, ...patch, explicitlySet: true };
+    saveAlertPreferences(next);
+    setPrefs(next);
+  };
+
+  return (
+    <div className="pt-5 border-t border-[var(--border-subtle)] space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-semibold text-[var(--page-fg)] flex items-center gap-1.5">
+          <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
+          <span>{tr('Alert Buzzer & Voice Cues')}</span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--bg-sunken)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+            {isPro ? tr('Default ON for your role') : tr('Default OFF for your role')}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            unlockAlertAudio();
+            triggerAlertCue(
+              {
+                level: 'critical',
+                cueKind: 'test_critical',
+                lang,
+                force: true,
+              },
+              currentUser,
+              prefs,
+            );
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-sunken)] hover:border-[var(--accent-primary)]/60 text-xs font-medium text-[var(--page-fg)] cursor-pointer"
+        >
+          <Volume2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+          <span>{tr('Test Alert')}</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] cursor-pointer">
+          <span className="text-[var(--page-fg)] font-medium">{tr('Buzzer / Chime Sound')}</span>
+          <input
+            type="checkbox"
+            checked={prefs.soundEnabled}
+            onChange={(e) => {
+              if (e.target.checked) unlockAlertAudio();
+              updatePrefs({ soundEnabled: e.target.checked });
+            }}
+            className="accent-[#14E6B8] w-4 h-4 cursor-pointer"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] cursor-pointer">
+          <span className="text-[var(--page-fg)] font-medium">{tr('Voice Cue (Spoken)')}</span>
+          <input
+            type="checkbox"
+            checked={prefs.voiceEnabled}
+            onChange={(e) => {
+              if (e.target.checked) unlockAlertAudio();
+              updatePrefs({ voiceEnabled: e.target.checked });
+            }}
+            className="accent-[#14E6B8] w-4 h-4 cursor-pointer"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)]">
+          <span className="text-[var(--text-muted)] shrink-0">{tr('Trigger For')}</span>
+          <select
+            value={prefs.minSeverity}
+            onChange={(e) => updatePrefs({ minSeverity: e.target.value as AlertMinSeverity })}
+            className="bg-transparent text-[var(--page-fg)] font-medium outline-none cursor-pointer"
+          >
+            <option value="critical">{tr('Critical only')}</option>
+            <option value="high">{tr('High & Critical')}</option>
+            <option value="all">{tr('All severities')}</option>
+          </select>
+        </label>
+
+        <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)]">
+          <span className="text-[var(--text-muted)] shrink-0">{tr('Voice Language')}</span>
+          <select
+            value={prefs.voiceLang}
+            onChange={(e) => updatePrefs({ voiceLang: e.target.value as AlertVoiceLanguage })}
+            className="bg-transparent text-[var(--page-fg)] font-medium outline-none cursor-pointer"
+          >
+            <option value="auto">{tr('Auto (UI language)')}</option>
+            <option value="en">English</option>
+            <option value="hi">हिंदी (Hindi)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="all">{tr('All (EN + HI + TE)')}</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="text-[var(--text-muted)]">{tr('Quick critical voice test:')}</span>
+        {(
+          [
+            ['en', 'English'],
+            ['hi', 'हिंदी'],
+            ['te', 'తెలుగు'],
+            ['all', 'EN + HI + TE'],
+          ] as Array<[AlertVoiceLanguage, string]>
+        ).map(([code, label]) => (
+          <button
+            key={code}
+            type="button"
+            onClick={() => {
+              unlockAlertAudio();
+              triggerAlertCue(
+                {
+                  level: 'critical',
+                  cueKind: 'test_critical',
+                  voiceLangOverride: code,
+                  lang,
+                  force: true,
+                },
+                currentUser,
+                { ...prefs, voiceEnabled: true },
+              );
+            }}
+            className="px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sunken)] hover:border-rose-500/50 hover:text-rose-400 text-[var(--page-fg)] font-medium cursor-pointer transition-colors"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 function formatEpoch(epoch?: number): string {
   if (!epoch || epoch <= 0) return '—';
@@ -604,6 +756,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Alert Buzzer & Voice Cue Preferences */}
+            <AlertPreferencesCard currentUser={currentUser} />
 
             {/* Neo4j Account Metadata Footer */}
             <div className="pt-5 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">

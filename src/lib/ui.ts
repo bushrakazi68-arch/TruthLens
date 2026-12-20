@@ -18,13 +18,45 @@ export function severityOf(incident?: IncidentClaim): ClaimSeverity {
 export function severityTone(severity: ClaimSeverity) {
   switch (severity) {
     case 'critical':
-      return { text: 'text-rose-700 dark:text-rose-400', bg: 'bg-rose-500/12', border: 'border-rose-500/35', bar: 'bg-rose-500' };
+      return {
+        text: 'text-rose-700 dark:text-rose-400',
+        bg: 'bg-rose-500/12',
+        border: 'border-rose-500/35',
+        bar: 'bg-rose-500',
+        leftStripe: 'border-l-4 border-l-rose-500',
+        pulse: true,
+        label: 'Critical Alert',
+      };
     case 'high':
-      return { text: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-500/12', border: 'border-amber-500/35', bar: 'bg-amber-500' };
+      return {
+        text: 'text-amber-700 dark:text-amber-400',
+        bg: 'bg-amber-500/12',
+        border: 'border-amber-500/35',
+        bar: 'bg-amber-500',
+        leftStripe: 'border-l-4 border-l-amber-500',
+        pulse: false,
+        label: 'High Alert',
+      };
     case 'medium':
-      return { text: 'text-cyan-700 dark:text-cyan-400', bg: 'bg-cyan-500/12', border: 'border-cyan-500/35', bar: 'bg-cyan-500' };
+      return {
+        text: 'text-cyan-700 dark:text-cyan-400',
+        bg: 'bg-cyan-500/12',
+        border: 'border-cyan-500/35',
+        bar: 'bg-cyan-500',
+        leftStripe: 'border-l-4 border-l-cyan-500',
+        pulse: false,
+        label: 'Medium',
+      };
     default:
-      return { text: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-500/12', border: 'border-emerald-500/35', bar: 'bg-emerald-500' };
+      return {
+        text: 'text-emerald-700 dark:text-emerald-400',
+        bg: 'bg-emerald-500/12',
+        border: 'border-emerald-500/35',
+        bar: 'bg-emerald-500',
+        leftStripe: 'border-l-4 border-l-emerald-500',
+        pulse: false,
+        label: 'Low',
+      };
   }
 }
 

@@ -379,6 +379,20 @@ def _send_analytics_reply(
     )
 
 
+def _alert_thresholds() -> tuple[bool, int, int]:
+    """Read Telegram alert sound settings from environment variables."""
+    sound_on = os.getenv("TELEGRAM_ALERT_SOUND_ENABLED", "1").strip() != "0"
+    try:
+        urgent = int(os.getenv("TELEGRAM_ALERT_URGENT_SEVERITY", "6").strip())
+    except ValueError:
+        urgent = 6
+    try:
+        critical = int(os.getenv("TELEGRAM_ALERT_CRITICAL_SEVERITY", "8").strip())
+    except ValueError:
+        critical = 8
+    return sound_on, urgent, max(urgent, critical)
+
+
 def _run_quick_detect(
     client: TelegramBotClient,
     chat_id: int | str,
@@ -408,6 +422,12 @@ def _run_quick_detect(
     if desc:
         lines.append(fmt.esc(desc))
 
+    sev_num = int(out.get("severity") or 0)
+    sound_on, urgent_sev, critical_sev = _alert_thresholds()
+    is_urgent = bool(out.get("is_misinformation")) and sev_num >= urgent_sev
+    if is_urgent:
+        lines.insert(0, "🚨 <b>URGENT ALERT — Fact-Checker Attention</b>" if sev_num >= critical_sev else "⚠️ <b>HIGH-SEVERITY ALERT</b>")
+
     client.send_message(
         chat_id,
         "\n".join(lines),
@@ -418,6 +438,7 @@ def _run_quick_detect(
             ]
         },
         reply_to_message_id=reply_to_id,
+        disable_notification=not (is_urgent and sound_on),
     )
 
 
@@ -458,7 +479,19 @@ def _run_claim_investigation(
     detail = out.get("detail") or {}
     translated = svc.translate_claim_view(detail, sess.lang) if sess.lang != "en" else None
     text, kb = fmt.format_claim_overview(detail, user_lang=sess.lang, translated_fields=translated)
-    client.send_message(chat_id, text, reply_markup=kb, reply_to_message_id=reply_to_id)
+    det_sev = int(detail.get("severity") or 0)
+    sound_on, urgent_sev, critical_sev = _alert_thresholds()
+    is_urgent = bool(detail.get("is_misinformation")) and det_sev >= urgent_sev
+    if is_urgent:
+        prefix = "🚨 <b>URGENT ALERT — Fact-Checker Attention</b>\n" if det_sev >= critical_sev else "⚠️ <b>HIGH-SEVERITY ALERT</b>\n"
+        text = prefix + text
+    client.send_message(
+        chat_id,
+        text,
+        reply_markup=kb,
+        reply_to_message_id=reply_to_id,
+        disable_notification=not (is_urgent and sound_on),
+    )
 
 
 # ---------------------------------------------------------------- Message Handler

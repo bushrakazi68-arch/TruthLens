@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { IncidentClaim, MainAppPage } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { seedSeenAlertKeys, triggerAlertCue } from '../lib/alertCue';
 import {
   type LiveChatMessage,
   type LiveFinding,
@@ -220,6 +221,7 @@ export const LiveInvestigationPanel: React.FC<LiveInvestigationPanelProps> = ({
     })
       .then((initial) => {
         if (cancelled) return;
+        seedSeenAlertKeys((initial.notifications || []).map((n) => `live:${n.notif_key}`));
         setSession(initial);
         setLoading(false);
         setActiveVoiceInvestigationContext({
@@ -291,6 +293,25 @@ export const LiveInvestigationPanel: React.FC<LiveInvestigationPanelProps> = ({
                 ? prev
                 : { ...prev, notifications: [notif, ...prev.notifications] },
             );
+            const cueLevel =
+              notif.severity === 'warning'
+                ? 'high'
+                : notif.severity === 'official'
+                ? 'official'
+                : notif.severity === 'success'
+                ? 'official'
+                : 'medium';
+            triggerAlertCue({
+              dedupKey: `live:${notif.notif_key}`,
+              level: cueLevel,
+              cueKind:
+                notif.severity === 'warning'
+                  ? 'breaking'
+                  : notif.severity === 'official'
+                  ? 'official'
+                  : undefined,
+              lang: lang || 'en',
+            });
           },
           onStatusChanged: (st) =>
             !cancelled &&
@@ -470,12 +491,31 @@ export const LiveInvestigationPanel: React.FC<LiveInvestigationPanelProps> = ({
 
       {/* Compact Real-Time Alert Strip */}
       {latestAlert && (
-        <div className="px-4 py-1.5 bg-[var(--accent-primary)]/10 border-b border-[var(--accent-primary)]/25 flex items-center justify-between gap-2 text-[11px] shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0 truncate text-[var(--page-fg)]">
-            <Bell className="w-3 h-3 text-[var(--accent-primary)] shrink-0" />
+        <div
+          role="alert"
+          className={`px-4 py-2 border-b flex items-center justify-between gap-2 text-[11px] shrink-0 border-l-4 ${
+            latestAlert.severity === 'warning'
+              ? 'bg-rose-500/12 border-rose-500/35 border-l-rose-500'
+              : latestAlert.severity === 'official'
+              ? 'bg-emerald-500/12 border-emerald-500/35 border-l-emerald-500'
+              : latestAlert.severity === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 border-l-emerald-500'
+              : 'bg-cyan-500/10 border-cyan-500/30 border-l-cyan-500'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 truncate text-[var(--page-fg)] font-medium">
+            {latestAlert.severity === 'warning' ? (
+              <ShieldAlert className="w-3.5 h-3.5 text-rose-500 animate-pulse shrink-0" />
+            ) : latestAlert.severity === 'official' ? (
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            ) : latestAlert.severity === 'success' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            ) : (
+              <Bell className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+            )}
             <span className="truncate">{latestAlert.title}: {latestAlert.body}</span>
           </div>
-          <button type="button" onClick={() => setLatestAlert(null)} className="text-[var(--text-muted)] cursor-pointer">
+          <button type="button" onClick={() => setLatestAlert(null)} className="text-[var(--text-muted)] cursor-pointer shrink-0">
             <X className="w-3 h-3" />
           </button>
         </div>

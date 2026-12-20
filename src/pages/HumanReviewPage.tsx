@@ -17,6 +17,7 @@ import {
 import { PageHeader } from '../components/ui/PageHeader';
 import { useLanguage } from '../context/LanguageContext';
 import { formatReach, severityOf, severityTone } from '../lib/ui';
+import { AlertTriangle, Info } from 'lucide-react';
 import { describeRefresh, type EvidenceRefreshResult } from '../lib/evidence';
 import {
   AuthUser,
@@ -789,17 +790,37 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                   const tone = severityTone(sev);
                   const srcCount = inc.ragDrafter?.sources?.length ?? 0;
                   return (
-                    <div key={inc.id} className="premium-card p-4 sm:p-5">
+                    <div key={inc.id} className={`premium-card p-4 sm:p-5 ${tone.leftStripe}`}>
                       {inc.currentStage === 'hitl_gate' && (
-                        <div className="flex items-center gap-2 text-amber-600 dark:text-amber-300 text-[10px] font-bold tracking-widest uppercase mb-2">
-                          {tr('Auto-escalated - high severity')}
+                        <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase mb-2 border ${
+                          sev === 'critical'
+                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-300'
+                            : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                        }`}>
+                          {sev === 'critical' ? (
+                            <ShieldAlert className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>{tr(sev === 'critical' ? 'Critical — Auto-escalated' : 'Auto-escalated - high severity')}</span>
                         </div>
                       )}
                       <p className="text-[15px] font-semibold text-[var(--page-fg)] leading-snug">
                         “{tr(inc.claimText)}”
                       </p>
                       <div className={`flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-[11px] font-semibold uppercase tracking-wider ${tone.text}`}>
-                        <span>{tr('Severity')} {tr(sev)}</span>
+                        <span className="inline-flex items-center gap-1">
+                          {sev === 'critical' ? (
+                            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : sev === 'high' ? (
+                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : sev === 'medium' ? (
+                            <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          {tr('Severity')} {tr(sev)}
+                        </span>
                         <span>{tr('Confidence')} {inc.detector?.confidence ?? '—'}%</span>
                         <span>{tr('Origin')} {inc.origin?.patientZero.username ?? '—'}</span>
                         <span>{tr('Spread')} {formatReach(inc.spread?.projected6hReachUncontained)}</span>

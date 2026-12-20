@@ -1,10 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, HelpCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  ChevronDown,
+  HelpCircle,
+  Info,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { ClaimDomain, DOMAIN_LABELS, DOMAIN_ORDER, IncidentClaim, MainAppPage } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageBadge, OriginalPost } from '../components/LanguageBadge';
 import { LANGUAGES } from '../i18n/translations';
-import { reviewLabel, severityOf } from '../lib/ui';
+import { reviewLabel, severityOf, severityTone } from '../lib/ui';
 import { isUnverified } from '../lib/counterNarrativeShare';
 import {
   ClaimFilters,
@@ -330,7 +338,7 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
                 key={claim.id}
                 data-claim-id={claim.id}
                 onClick={() => openInvestigationForClaim(claim.id)}
-                className={`premium-card px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
+                className={`premium-card px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${severityTone(sev).leftStripe} ${
                   isSelected ? 'border-[var(--accent-primary)]/55' : ''
                 }`}
               >
@@ -338,8 +346,17 @@ export const LiveClaimsPage: React.FC<LiveClaimsPageProps> = ({
                   <div className="flex flex-wrap items-center gap-3">
                     <span
                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border capitalize shrink-0 ${sevBadge}`}
+                      aria-label={`Severity ${sev}`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      {sev === 'critical' ? (
+                        <ShieldAlert className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
+                      ) : sev === 'high' ? (
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : sev === 'medium' ? (
+                        <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
                       {tr(sev === 'critical' ? 'Critical' : sev)}
                     </span>
                     {isUnverified(claim) && (

@@ -18,12 +18,22 @@ import {
   GripVertical,
   UserCircle,
   Scale,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { MainAppPage, canEditFeature, hasFeatureAccess, type AuthUser } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { LANGUAGES, PRIMARY_LANGUAGES } from '../i18n/translations';
 import { isPullChoice, type PullChoice } from '../lib/pullLanguages';
+import {
+  ALERT_PREFS_EVENT,
+  loadAlertPreferences,
+  saveAlertPreferences,
+  triggerAlertCue,
+  unlockAlertAudio,
+  type AlertPreferences,
+} from '../lib/alertCue';
 import { TruthLensEyeMark } from './GlassIcons3D';
 import { LanguageDropdown } from './LanguageDropdown';
 
@@ -67,6 +77,8 @@ interface TopSearchHeaderProps {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   claimsCount: number;
+  /** Number of critical/high claims currently awaiting review (pulses the bell). */
+  urgentCount?: number;
   isSyncing: boolean;
   /** Progress text shown beside the sync icon while a pull runs, e.g. "3/10". */
   pullStatus?: string;
@@ -435,6 +447,7 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
   searchQuery,
   setSearchQuery,
   claimsCount,
+  urgentCount = 0,
   isSyncing,
   pullStatus,
   onPullLive,
@@ -447,7 +460,47 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
   sidebarHidden = false,
   onShowSidebar,
 }) => {
-  const { tr } = useLanguage();
+  const { tr, lang } = useLanguage();
+  const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() => loadAlertPreferences(currentUser));
+
+  useEffect(() => {
+    setAlertPrefs(loadAlertPreferences(currentUser));
+  }, [currentUser?.id, currentUser?.role, currentUser?.is_journalist]);
+
+  useEffect(() => {
+    const syncPrefs = (ev: Event) => {
+      const detail = (ev as CustomEvent<AlertPreferences>).detail;
+      if (detail) setAlertPrefs(detail);
+    };
+    window.addEventListener(ALERT_PREFS_EVENT, syncPrefs);
+    return () => window.removeEventListener(ALERT_PREFS_EVENT, syncPrefs);
+  }, []);
+
+  const audioActive = alertPrefs.soundEnabled || alertPrefs.voiceEnabled;
+  const toggleAlertAudio = () => {
+    const turningOn = !audioActive;
+    const next: AlertPreferences = {
+      ...alertPrefs,
+      soundEnabled: turningOn,
+      voiceEnabled: turningOn,
+      explicitlySet: true,
+    };
+    saveAlertPreferences(next);
+    setAlertPrefs(next);
+    if (turningOn) {
+      unlockAlertAudio();
+      triggerAlertCue(
+        {
+          level: 'official',
+          cueKind: 'enabled',
+          lang,
+          force: true,
+        },
+        currentUser,
+        next,
+      );
+    }
+  };
   return (
     <header className="sticky top-0 z-30 min-h-[64px] py-2 md:py-0 md:h-[68px] w-full bg-[var(--bg-navbar)] backdrop-blur-md border-b border-[var(--border-subtle)] px-3 sm:px-6 lg:px-8 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 transition-colors duration-200">
       <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-[200px] w-full md:w-auto">
@@ -562,6 +615,25 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
           </button>
         )}
 
+        <button
+          type="button"
+          onClick={toggleAlertAudio}
+          className={`inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+            audioActive
+              ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+              : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--page-fg)]'
+          }`}
+          title={
+            audioActive
+              ? tr('Alert buzzer & voice cues ON (click to mute)')
+              : tr('Alert buzzer & voice cues muted (click to enable)')
+          }
+          aria-label={audioActive ? 'Mute alert audio cues' : 'Enable alert audio cues'}
+          aria-pressed={audioActive}
+        >
+          {audioActive ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+        </button>
+
         {hasFeatureAccess(currentUser, 'live_claims') && (
           <button
             type="button"
@@ -569,15 +641,26 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
             className={`relative inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer shrink-0 ${
               activePage === 'live_claims'
                 ? 'bg-red-500/15 border-red-500/55 text-[var(--page-fg)] shadow-sm'
+                : urgentCount > 0
+                ? 'bg-rose-500/10 border-rose-500/55 hover:bg-rose-500/20 text-[var(--page-fg)]'
                 : 'bg-[var(--bg-sunken)] border-red-500/35 hover:border-red-500/75 hover:bg-red-500/10 text-[var(--page-fg)]'
             }`}
-            title={tr('Go to Live claims feed')}
-            aria-label="Live claims"
+            title={
+              urgentCount > 0
+                ? `${urgentCount} ${tr('urgent claim(s) awaiting review')}`
+                : tr('Go to Live claims feed')
+            }
+            aria-label={urgentCount > 0 ? `Live claims (${urgentCount} urgent)` : 'Live claims'}
           >
-            <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-red-500 shrink-0" />
+            <span className="relative inline-flex">
+              {urgentCount > 0 && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-60" />
+              )}
+              <Bell className="relative w-4 h-4 sm:w-4.5 sm:h-4.5 text-red-500 shrink-0" />
+            </span>
             <span>{tr('Live claims')}</span>
             {claimsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] sm:text-[10.5px] font-bold leading-none">
+              <span className={`px-1.5 py-0.5 rounded-full text-white text-[10px] sm:text-[10.5px] font-bold leading-none ${urgentCount > 0 ? 'bg-rose-600' : 'bg-red-500'}`}>
                 {claimsCount}
               </span>
             )}
