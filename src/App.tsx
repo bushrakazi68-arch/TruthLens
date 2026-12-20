@@ -1163,6 +1163,15 @@ function MisinformationContainmentApp() {
       <div className="min-h-screen bg-[var(--page-bg)] text-[var(--page-fg)]">
         <HomePage
           setPage={setActivePage}
+          onExplorePlatform={() => {
+            if (!currentUser) {
+              setActivePage('auth');
+            } else if (!currentUser.role_selection_done) {
+              setActivePage('role_select');
+            } else {
+              setActivePage(firstAllowedPage(currentUser));
+            }
+          }}
           onOpenIngestModal={() => setIsIngestModalOpen(true)}
           backendOnline={Boolean(backendOnline)}
           claimsCount={incidents.length}

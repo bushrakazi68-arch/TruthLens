@@ -72,13 +72,6 @@ export const FeedNavbar: React.FC<FeedNavbarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onSelectPage('live_claims')}
-            className="text-[14px] font-medium text-[var(--ln-strong)] hover:text-[var(--ln-accent)] transition-colors cursor-pointer"
-          >
-            {tr('Live Claims')}
-          </button>
-          <button
-            type="button"
             onClick={() =>
               document.getElementById('about')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }
