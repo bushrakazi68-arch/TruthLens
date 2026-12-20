@@ -1,5 +1,4 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
 import { MainAppPage } from '../types';
 import { TruthLensEyeMark } from './GlassIcons3D';
 import { LanguageDropdown } from './LanguageDropdown';
@@ -94,14 +93,6 @@ export const FeedNavbar: React.FC<FeedNavbarProps> = ({
             className="inline-flex items-center px-4 py-2.5 rounded-full text-[14px] font-medium text-[var(--ln-strong)] hover:text-[var(--ln-accent)] border border-[var(--ln-line-strong)] hover:border-[var(--ln-accent)] bg-transparent transition-colors cursor-pointer"
           >
             {tr('Sign in')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPage('dashboard')}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] px-5 py-2.5 text-[14px] font-medium transition-all cursor-pointer"
-          >
-            <span>{tr('Get started')}</span>
-            <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
