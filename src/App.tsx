@@ -82,8 +82,30 @@ import {
   triggerAlertCue,
 } from './lib/alertCue';
 import { severityOf } from './lib/ui';
-import { motion, AnimatePresence } from 'motion/react';
-import { GlobalVoiceAssistant } from './components/voice/GlobalVoiceAssistant';
+const GlobalVoiceAssistant = lazy(() =>
+  import('./components/voice/GlobalVoiceAssistant').then((m) => ({
+    default: m.GlobalVoiceAssistant,
+  })),
+);
+const OnboardingTour = lazy(() =>
+  import('./components/OnboardingTour').then((m) => ({
+    default: m.OnboardingTour,
+  })),
+);
+
+const hasDoneOnboarding = (userId: string) => {
+  try {
+    return window.localStorage.getItem(`truthlens_onboarding_done_${userId}`) === '1';
+  } catch {
+    return true;
+  }
+};
+const clearOnboardingDone = (userId?: string) => {
+  if (!userId) return;
+  try {
+    window.localStorage.removeItem(`truthlens_onboarding_done_${userId}`);
+  } catch {}
+};
 import {
   buildHashForPage,
   clearPersistedNavigation,
@@ -321,9 +343,6 @@ function MisinformationContainmentApp() {
     window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
 
-    refreshClaims();
-    refreshEvidence();
-
     const params = new URLSearchParams(window.location.search);
     const oauthStatus = params.get('auth_status');
     const oauthErr = params.get('auth_error');
@@ -523,10 +542,40 @@ function MisinformationContainmentApp() {
     }
   };
 
+  const workspaceLoadedRef = useRef(false);
   useEffect(() => {
+    if (
+      activePage === 'home' ||
+      activePage === 'auth' ||
+      activePage === 'role_select' ||
+      activePage === 'admin'
+    ) {
+      return;
+    }
+    if (workspaceLoadedRef.current) return;
+    workspaceLoadedRef.current = true;
+    refreshClaims();
+    refreshEvidence();
     void refreshAutoNext();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activePage]);
+
+  // Trigger the 5-step onboarding tour automatically on first-time login inside the workspace
+  useEffect(() => {
+    if (
+      !currentUser ||
+      activePage === 'home' ||
+      activePage === 'auth' ||
+      activePage === 'role_select' ||
+      activePage === 'admin'
+    ) {
+      return;
+    }
+    if (!hasDoneOnboarding(currentUser.id)) {
+      const t = window.setTimeout(() => setShowOnboardingTour(true), 450);
+      return () => window.clearTimeout(t);
+    }
+  }, [currentUser?.id, activePage === 'home' || activePage === 'auth' || activePage === 'role_select' || activePage === 'admin']);
 
   /** "Telugu 5, Hindi 3, English 5, Marathi 4" - what a finished pull produced. */
   const describePull = (s: PullStatus) =>
@@ -928,6 +977,7 @@ function MisinformationContainmentApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => loadSavedSidebarState().hidden);
+  const [showOnboardingTour, setShowOnboardingTour] = useState(false);
 
   const handleSetSidebarHidden = (hidden: boolean) => {
     setSidebarHidden(hidden);
@@ -1137,41 +1187,36 @@ function MisinformationContainmentApp() {
     content = (
     <div className="min-h-screen flex operator-shell bg-[var(--page-bg)] text-[var(--page-fg)] transition-colors duration-200">
       {/* Toast Notification Banner */}
-      <AnimatePresence>
-        {notificationToast && (
-          <motion.div
-            key={notificationToast.message}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.25, ease: 'easeOut' } }}
-            exit={{ opacity: 0, y: 8, transition: { duration: 1.15, ease: 'easeOut' } }}
-            className="fixed bottom-24 right-5 z-50 pointer-events-none"
+      {notificationToast && (
+        <div
+          key={notificationToast.message}
+          className="fixed bottom-24 right-5 z-50 pointer-events-none transition-all duration-200"
+        >
+          <div
+            role="alert"
+            className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
+              notificationToast.type === 'critical'
+                ? 'border-l-4 border-rose-500 ring-1 ring-rose-500/35'
+                : notificationToast.type === 'warning'
+                ? 'border-l-4 border-amber-500 ring-1 ring-amber-500/30'
+                : notificationToast.type === 'success'
+                ? 'border-l-4 border-emerald-500'
+                : 'border-l-4 border-cyan-500/70'
+            }`}
           >
-            <div
-              role="alert"
-              className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
-                notificationToast.type === 'critical'
-                  ? 'border-l-4 border-rose-500 ring-1 ring-rose-500/35'
-                  : notificationToast.type === 'warning'
-                  ? 'border-l-4 border-amber-500 ring-1 ring-amber-500/30'
-                  : notificationToast.type === 'success'
-                  ? 'border-l-4 border-emerald-500'
-                  : 'border-l-4 border-cyan-500/70'
-              }`}
-            >
-              {notificationToast.type === 'critical' ? (
-                <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500 animate-pulse" />
-              ) : notificationToast.type === 'warning' ? (
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
-              ) : notificationToast.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
-              ) : (
-                <Info className="w-4 h-4 shrink-0 text-cyan-500" />
-              )}
-              <span className="font-mono">{notificationToast.message}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            {notificationToast.type === 'critical' ? (
+              <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500 animate-pulse" />
+            ) : notificationToast.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            ) : notificationToast.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            ) : (
+              <Info className="w-4 h-4 shrink-0 text-cyan-500" />
+            )}
+            <span className="font-mono">{notificationToast.message}</span>
+          </div>
+        </div>
+      )}
 
       {/* Draggable / Hideable Left Sidebar Navigation */}
       <SidebarNav
@@ -1229,12 +1274,7 @@ function MisinformationContainmentApp() {
               </div>
             }
           >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activePage}
-                {...pageTransition}
-                className="w-full"
-              >
+            <div key={activePage} className="w-full">
                 {activePage === 'dashboard' && (
                   <DashboardPage
                     incidents={incidents}
@@ -1336,10 +1376,13 @@ function MisinformationContainmentApp() {
                     onLogout={handleLogout}
                     onSessionExpired={handleSessionExpired}
                     onNavigate={setActivePage}
+                    onReplayTour={() => {
+                      clearOnboardingDone(currentUser?.id);
+                      setShowOnboardingTour(true);
+                    }}
                   />
                 )}
-              </motion.div>
-            </AnimatePresence>
+            </div>
           </Suspense>
         </main>
       </div>
@@ -1374,7 +1417,27 @@ function MisinformationContainmentApp() {
         activePage !== 'role_select' &&
         activePage !== 'admin' &&
         activePage !== 'forbidden' &&
-        hasFeatureAccess(currentUser, 'voice_ai') && <GlobalVoiceAssistant />}
+        hasFeatureAccess(currentUser, 'voice_ai') && (
+          <Suspense fallback={null}>
+            <GlobalVoiceAssistant />
+          </Suspense>
+        )}
+      {currentUser &&
+        showOnboardingTour &&
+        activePage !== 'home' &&
+        activePage !== 'auth' &&
+        activePage !== 'role_select' &&
+        activePage !== 'admin' &&
+        activePage !== 'forbidden' && (
+          <Suspense fallback={null}>
+            <OnboardingTour
+              user={currentUser}
+              isOpen={showOnboardingTour}
+              onNavigate={setActivePage}
+              onClose={() => setShowOnboardingTour(false)}
+            />
+          </Suspense>
+        )}
     </>
   );
 }

@@ -64,6 +64,11 @@ def _require_professional_reviewer(request: Request, response: Response, *, requ
     )
     if actor is None:
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    if require_edit and "reviewer" in str(actor.get("role") or "").strip().lower():
+        raise HTTPException(
+            status_code=403,
+            detail="Reviewers cannot vote or submit evidence on live unclaimed news; view-only access is enforced.",
+        )
     return actor
 
 

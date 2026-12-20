@@ -61,7 +61,8 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
   handleReviewDecision,
   onRefreshClaimEvidence,
 }) => {
-  const canEditHumanReview = canEditFeature(currentUser, 'human_review');
+  const isReviewerRole = /\breviewer\b/i.test(currentUser?.role || '');
+  const canEditHumanReview = canEditFeature(currentUser, 'human_review') && !isReviewerRole;
   const { td, tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<'unclaimed' | 'pipeline'>('unclaimed');
   const [items, setItems] = useState<UnclaimedNewsItem[]>([]);
@@ -252,6 +253,11 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
         .some((v) => String(v).toLowerCase().includes(q));
     });
   }, [items, statusFilter, searchTerm]);
+
+  const adminVerifiedItems = useMemo(
+    () => items.filter((item) => item.status === 'marked_claim' || item.status === 'marked_authentic'),
+    [items],
+  );
 
   const queueByDomain = useMemo(() => {
     const queue = incidents
@@ -530,90 +536,99 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                         </div>
                       </div>
 
-                      {/* Journalist Voting Bar */}
+                      {/* Journalist Voting Bar (read-only counts for Reviewer / View-only roles) */}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
-                          title={!currentUser ? tr('Sign in to vote') : undefined}
-                          onClick={() => void handleVote(item.id, 'claim')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
-                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
-                          } ${
-                            item.viewer_vote === 'claim'
-                              ? 'bg-rose-500/20 border-rose-500 text-rose-600 dark:text-rose-400'
-                              : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-rose-500/50'
-                          }`}
-                        >
-                          <ShieldAlert className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                          <span>{tr('Vote Claim')}</span>
-                          <span className="font-mono-code opacity-85">({vc.claim})</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
-                          title={!currentUser ? tr('Sign in to vote') : undefined}
-                          onClick={() => void handleVote(item.id, 'authentic')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
-                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
-                          } ${
-                            item.viewer_vote === 'authentic'
-                              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-700 dark:text-emerald-400'
-                              : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-emerald-500/50'
-                          }`}
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                          <span>{tr('Vote Authentic')}</span>
-                          <span className="font-mono-code opacity-85">({vc.authentic})</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={!currentUser || !canEditHumanReview || votingId === item.id}
-                          title={!currentUser ? tr('Sign in to vote') : undefined}
-                          onClick={() => void handleVote(item.id, 'needs_review')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
-                            canEditHumanReview ? 'cursor-pointer' : 'cursor-not-allowed'
-                          } ${
-                            item.viewer_vote === 'needs_review'
-                              ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-400'
-                              : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-amber-500/50'
-                          }`}
-                        >
-                          <HelpCircle className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                          <span>{tr('Needs Deeper Check')}</span>
-                          <span className="font-mono-code opacity-85">({vc.needs_review})</span>
-                        </button>
-
                         {canEditHumanReview ? (
-                          <button
-                            type="button"
-                            disabled={!currentUser}
-                            title={!currentUser ? tr('Sign in to submit evidence') : undefined}
-                            onClick={() => {
-                              if (isEvidenceOpen) {
-                                setOpenEvidenceFor(null);
-                              } else {
-                                setOpenEvidenceFor(item.id);
-                                setEvTopic(item.topic || '');
-                              }
-                            }}
-                            className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          >
-                            <MessageSquarePlus className="w-3.5 h-3.5" />
-                            <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
-                          </button>
-                        ) : (
-                          <span className="sm:ml-auto px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-500 dark:text-amber-400">
-                            {tr('View only')}
-                          </span>
-                        )}
+                          <>
+                            <button
+                              type="button"
+                              disabled={!currentUser || votingId === item.id}
+                              title={!currentUser ? tr('Sign in to vote') : undefined}
+                              onClick={() => void handleVote(item.id, 'claim')}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
+                                item.viewer_vote === 'claim'
+                                  ? 'bg-rose-500/20 border-rose-500 text-rose-600 dark:text-rose-400'
+                                  : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-rose-500/50'
+                              }`}
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                              <span>{tr('Vote Claim')}</span>
+                              <span className="font-mono-code opacity-85">({vc.claim})</span>
+                            </button>
 
+                            <button
+                              type="button"
+                              disabled={!currentUser || votingId === item.id}
+                              title={!currentUser ? tr('Sign in to vote') : undefined}
+                              onClick={() => void handleVote(item.id, 'authentic')}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
+                                item.viewer_vote === 'authentic'
+                                  ? 'bg-emerald-500/20 border-emerald-500 text-emerald-700 dark:text-emerald-400'
+                                  : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-emerald-500/50'
+                              }`}
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                              <span>{tr('Vote Authentic')}</span>
+                              <span className="font-mono-code opacity-85">({vc.authentic})</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!currentUser || votingId === item.id}
+                              title={!currentUser ? tr('Sign in to vote') : undefined}
+                              onClick={() => void handleVote(item.id, 'needs_review')}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
+                                item.viewer_vote === 'needs_review'
+                                  ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-400'
+                                  : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--page-fg)] hover:border-amber-500/50'
+                              }`}
+                            >
+                              <HelpCircle className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                              <span>{tr('Needs Deeper Check')}</span>
+                              <span className="font-mono-code opacity-85">({vc.needs_review})</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!currentUser}
+                              title={!currentUser ? tr('Sign in to submit evidence') : undefined}
+                              onClick={() => {
+                                if (isEvidenceOpen) {
+                                  setOpenEvidenceFor(null);
+                                } else {
+                                  setOpenEvidenceFor(item.id);
+                                  setEvTopic(item.topic || '');
+                                }
+                              }}
+                              className="sm:ml-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <MessageSquarePlus className="w-3.5 h-3.5" />
+                              <span>{isEvidenceOpen ? tr('Close Form') : tr('Submit Evidence')}</span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                              <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+                              <span>{tr('Claim')}: {vc.claim}</span>
+                            </span>
+                            <span className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                              <ThumbsUp className="w-3.5 h-3.5 text-emerald-500" />
+                              <span>{tr('Authentic')}: {vc.authentic}</span>
+                            </span>
+                            <span className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                              <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
+                              <span>{tr('Needs Check')}: {vc.needs_review}</span>
+                            </span>
+                            <span className="sm:ml-auto px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-500 dark:text-amber-400">
+                              {tr('View only — Reviewer cannot vote or submit evidence')}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {/* Submit Evidence Drawer */}
-                      {isEvidenceOpen && (
+                      {canEditHumanReview && isEvidenceOpen && (
                         <form
                           onSubmit={(e) => void handleSubmitEvidence(e, item.id)}
                           className="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-sunken)] p-4 space-y-3"
@@ -767,6 +782,53 @@ export const HumanReviewPage: React.FC<HumanReviewPageProps> = ({
                 })}
               </div>
             )}
+
+            {/* Verified Claims Accepted by Admin — Shown below for Reviewer Classification */}
+            <section className="pt-6 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--page-fg)]">
+                    {tr('Verified Claims Accepted by Admin (For Reviewer Classification)')}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {tr('Analyst-submitted evidence reviewed and accepted by Admin appears here for final classification.')}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/12 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400">
+                  {adminVerifiedItems.length}
+                </span>
+              </div>
+
+              {adminVerifiedItems.length === 0 ? (
+                <div className="premium-card p-6 text-center text-xs text-[var(--text-muted)]">
+                  {tr('No admin-accepted claims are awaiting classification yet.')}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {adminVerifiedItems.map((item) => (
+                    <div key={`verified-${item.id}`} className="premium-card p-4 space-y-2 border-emerald-500/30">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400">
+                          {item.status === 'marked_claim' ? tr('Accepted as Claim') : tr('Accepted as Authentic')}
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {item.source} · {formatRelative(item.created_at)}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-semibold text-[var(--page-fg)]">{item.headline}</h4>
+                      {item.admin_report && (
+                        <p className="text-xs text-[var(--text-muted)] leading-relaxed">{item.admin_report.summary}</p>
+                      )}
+                      {item.evidences.length > 0 && (
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {tr('Analyst evidence count')}: <strong className="text-[var(--page-fg)]">{item.evidences.length}</strong>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
       ) : queueCount === 0 ? (
         <div className="premium-card p-10 text-center text-[var(--text-muted)]">
