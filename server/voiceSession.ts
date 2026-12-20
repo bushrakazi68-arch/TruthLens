@@ -482,9 +482,12 @@ export async function handleVoiceToolExecute(
   session.toolCalls += 1;
 
   try {
+    const fwdHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (req.headers.cookie) fwdHeaders.cookie = req.headers.cookie;
+    if (req.headers.authorization) fwdHeaders.authorization = req.headers.authorization;
     const r = await fetch(`${backendUrl}/api/voice/tools/execute`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: fwdHeaders,
       body: JSON.stringify({ tool_name: toolName, arguments: args }),
     });
     const text = await r.text();

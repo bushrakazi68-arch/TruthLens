@@ -439,13 +439,52 @@ async function backendJson(url: string, init?: RequestInit): Promise<any> {
   return body;
 }
 
+function forwardAuthHeaders(req: Request, extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  if (req.headers.cookie) headers.cookie = req.headers.cookie;
+  if (req.headers.authorization) headers.authorization = req.headers.authorization;
+  return headers;
+}
+
+function hasAuthCredentials(req: Request): boolean {
+  return Boolean(req.headers.cookie || req.headers.authorization);
+}
+
+function parseBackendErrorDetail(err: unknown, fallback: string): string {
+  const rawBody = (err as any)?.body;
+  if (typeof rawBody === 'string' && rawBody.trim()) {
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (typeof parsed?.detail === 'string' && parsed.detail.trim()) return parsed.detail;
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) return parsed.error;
+    } catch {
+      /* fall through */
+    }
+  }
+  return fallback;
+}
+
+function sendBackendError(res: Response, err: unknown, fallback: string): void {
+  const status = (err as any)?.status;
+  if (status === 401 || status === 403 || status === 404 || status === 422 || status === 429) {
+    const detail = parseBackendErrorDetail(err, fallback);
+    res.status(status).json({ error: detail, detail });
+    return;
+  }
+  res.status(502).json({ error: fallback, detail: String(err) });
+}
+
 /** Frontend passes the `clm-xxxx` id; the backend keys Reviews by claim text. */
-async function resolveClaimText(id: string): Promise<string | null> {
+async function resolveClaimText(id: string, req?: Request): Promise<string | null> {
   try {
-    const data = await backendJson(`${BACKEND_URL}/api/claims?limit=300`);
+    const headers = req ? forwardAuthHeaders(req) : undefined;
+    const data = await backendJson(`${BACKEND_URL}/api/claims?limit=300`, headers ? { headers } : undefined);
     const hit = (data.claims || []).find((c: any) => c.id === id);
     return hit ? hit.claim || hit.original_text || null : null;
-  } catch {
+  } catch (err: any) {
+    if (err?.status === 401 || err?.status === 403) {
+      throw err;
+    }
     return null;
   }
 }
@@ -541,17 +580,21 @@ async function startServer() {
   // ── Gemini Live Voice Intelligence routes (key stays server-side, login required) ──
   const requireVoiceAuth = async (req: Request, res: Response): Promise<boolean> => {
     try {
-      const headers: Record<string, string> = {};
-      if (req.headers.cookie) headers.cookie = req.headers.cookie;
-      if (req.headers.authorization) headers.authorization = req.headers.authorization;
+      const headers = forwardAuthHeaders(req);
       const r = await fetch(`${BACKEND_URL}/api/auth/me`, { headers });
       if (!r.ok) {
         res.status(401).json({ error: 'Please sign in to access TruthLens Voice AI.' });
         return false;
       }
       const data = await r.json();
-      if (!data?.user) {
+      const user = data?.user;
+      if (!user) {
         res.status(401).json({ error: 'Please sign in to access TruthLens Voice AI.' });
+        return false;
+      }
+      if (Array.isArray(user.allowed_features) && !user.allowed_features.includes('voice_ai')) {
+        const msg = `You are not authorized for this role. Your role (${user.role || 'Unknown'}) does not have access to Voice AI Assistant.`;
+        res.status(403).json({ error: msg, detail: msg });
         return false;
       }
       return true;
@@ -598,7 +641,7 @@ async function startServer() {
     try {
       const r = await fetch(`${BACKEND_URL}/api/live-investigation/start`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: forwardAuthHeaders(req, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(req.body || {}),
       });
       const body = await r.json().catch(() => ({}));
@@ -613,11 +656,12 @@ async function startServer() {
     try {
       const data = await backendJson(
         `${BACKEND_URL}/api/live-investigation/by-claim/${encodeURIComponent(req.params.claimId)}`,
+        { headers: forwardAuthHeaders(req) },
       );
       res.json(data);
     } catch (err) {
       console.error('GET /api/live-investigation/by-claim →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -625,11 +669,12 @@ async function startServer() {
     try {
       const data = await backendJson(
         `${BACKEND_URL}/api/live-investigation/sessions/${encodeURIComponent(req.params.id)}`,
+        { headers: forwardAuthHeaders(req) },
       );
       res.json(data);
     } catch (err) {
       console.error('GET /api/live-investigation/sessions/:id →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -641,7 +686,7 @@ async function startServer() {
     try {
       const r = await fetch(
         `${BACKEND_URL}/api/live-investigation/sessions/${encodeURIComponent(req.params.id)}/refresh`,
-        { method: 'POST' },
+        { method: 'POST', headers: forwardAuthHeaders(req) },
       );
       const body = await r.json().catch(() => ({}));
       res.status(r.status).json(body);
@@ -660,7 +705,7 @@ async function startServer() {
         `${BACKEND_URL}/api/live-investigation/sessions/${encodeURIComponent(req.params.id)}/monitoring`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: forwardAuthHeaders(req, { 'Content-Type': 'application/json' }),
           body: JSON.stringify(req.body || {}),
         },
       );
@@ -681,7 +726,7 @@ async function startServer() {
         `${BACKEND_URL}/api/live-investigation/sessions/${encodeURIComponent(req.params.id)}/chat`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: forwardAuthHeaders(req, { 'Content-Type': 'application/json' }),
           body: JSON.stringify(req.body || {}),
         },
       );
@@ -696,10 +741,11 @@ async function startServer() {
     try {
       const data = await backendJson(
         `${BACKEND_URL}/api/live-investigation/sessions/${encodeURIComponent(req.params.id)}/brief`,
+        { headers: forwardAuthHeaders(req) },
       );
       res.json(data);
     } catch (err) {
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -708,7 +754,7 @@ async function startServer() {
     req.on('close', () => ac.abort());
     try {
       const afterSeq = req.query.after_seq ? `?after_seq=${encodeURIComponent(String(req.query.after_seq))}` : '';
-      const headers: Record<string, string> = {};
+      const headers = forwardAuthHeaders(req);
       if (typeof req.headers['last-event-id'] === 'string') {
         headers['Last-Event-ID'] = req.headers['last-event-id'];
       }
@@ -741,22 +787,32 @@ async function startServer() {
   // ── Live ingestion-source status (proxied from FastAPI) ────
   app.get('/api/sources', async (req, res) => {
     try {
+      if (hasAuthCredentials(req)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(await backendJson(`${BACKEND_URL}/api/sources`, { headers: forwardAuthHeaders(req) }));
+        return;
+      }
       const entry = await getCoalescedJson('sources', () => backendJson(`${BACKEND_URL}/api/sources`));
       sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/sources →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── RAG evidence store (real Chroma contents) ──────────────
   app.get('/api/evidence', async (req, res) => {
     try {
+      if (hasAuthCredentials(req)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(await backendJson(`${BACKEND_URL}/api/evidence?limit=1000`, { headers: forwardAuthHeaders(req) }));
+        return;
+      }
       const entry = await getCoalescedJson('evidence', () => backendJson(`${BACKEND_URL}/api/evidence?limit=1000`));
       sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/evidence →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -772,12 +828,15 @@ async function startServer() {
       for (const key of ['url', 'publisher', 'domain'] as const) {
         if (req.body?.[key]) qs.set(key, String(req.body[key]));
       }
-      const data = await backendJson(`${BACKEND_URL}/api/evidence?${qs.toString()}`, { method: 'POST' });
+      const data = await backendJson(`${BACKEND_URL}/api/evidence?${qs.toString()}`, {
+        method: 'POST',
+        headers: forwardAuthHeaders(req),
+      });
       invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/evidence →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -785,41 +844,50 @@ async function startServer() {
   app.post('/api/claims/:id/evidence/refresh', async (req, res) => {
     try {
       const id = encodeURIComponent(req.params.id);
-      const data = await backendJson(`${BACKEND_URL}/api/claims/${id}/evidence/refresh`, { method: 'POST' });
+      const data = await backendJson(`${BACKEND_URL}/api/claims/${id}/evidence/refresh`, {
+        method: 'POST',
+        headers: forwardAuthHeaders(req),
+      });
       invalidateApiReadCache();
       res.json(data);
     } catch (err: any) {
       console.error('POST /api/claims/:id/evidence/refresh →', err);
-      res.status(err?.status === 404 ? 404 : 502).json({ error: 'Could not refresh evidence', detail: String(err) });
+      sendBackendError(res, err, 'Could not refresh evidence');
     }
   });
 
   app.post('/api/evidence/refresh', async (req, res) => {
     try {
       const qs = req.body?.all_claims ? '?all_claims=true' : '';
-      const data = await backendJson(`${BACKEND_URL}/api/evidence/refresh${qs}`, { method: 'POST' });
+      const data = await backendJson(`${BACKEND_URL}/api/evidence/refresh${qs}`, {
+        method: 'POST',
+        headers: forwardAuthHeaders(req),
+      });
       invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/evidence/refresh →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
-  app.get('/api/evidence/refresh/status', async (_req, res) => {
+  app.get('/api/evidence/refresh/status', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/evidence/refresh/status`));
+      res.json(
+        await backendJson(`${BACKEND_URL}/api/evidence/refresh/status`, {
+          headers: forwardAuthHeaders(req),
+        }),
+      );
     } catch (err) {
       console.error('GET /api/evidence/refresh/status →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── All processed claims (real Neo4j history) ──────────────
   app.get('/api/claims', async (req, res) => {
     try {
-      const entry = await getCoalescedJson('claims', async () => {
-        const data = await backendJson(`${BACKEND_URL}/api/claims?limit=100`);
+      const mapClaimsPayload = (data: any) => {
         const claims: IncidentClaim[] = (data.claims || []).map(toIncident);
         return {
           claims,
@@ -834,11 +902,23 @@ async function startServer() {
             dispatchesTodayCount: data.metrics?.dispatchesTodayCount ?? 0,
           },
         };
+      };
+      if (hasAuthCredentials(req)) {
+        res.setHeader('Cache-Control', 'no-store');
+        const data = await backendJson(`${BACKEND_URL}/api/claims?limit=100`, {
+          headers: forwardAuthHeaders(req),
+        });
+        res.json(mapClaimsPayload(data));
+        return;
+      }
+      const entry = await getCoalescedJson('claims', async () => {
+        const data = await backendJson(`${BACKEND_URL}/api/claims?limit=100`);
+        return mapClaimsPayload(data);
       });
       sendCachedJson(req, res, entry);
     } catch (err) {
       console.error('GET /api/claims →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -863,7 +943,10 @@ async function startServer() {
       if (link) qs.set('url', link);
       if (typeof author === 'string' && author.trim()) qs.set('author', author.trim());
       if (typeof postedAt === 'string' && postedAt.trim()) qs.set('published_at', postedAt.trim());
-      const data = await backendJson(`${BACKEND_URL}/api/ingest?${qs.toString()}`, { method: 'POST' });
+      const data = await backendJson(`${BACKEND_URL}/api/ingest?${qs.toString()}`, {
+        method: 'POST',
+        headers: forwardAuthHeaders(req),
+      });
       const pr = data.pipeline_result || {};
       // The Claim Detector can decide a post is not worth tracking (ordinary news, a
       // low-stakes statement). Nothing is stored then, so say so instead of showing a card.
@@ -916,19 +999,7 @@ async function startServer() {
       res.json({ success: true, incident: toIncident(record), link: data.link ?? null });
     } catch (err) {
       console.error('POST /api/pipeline/run →', err);
-      // A 422 carries a sentence meant for the person (bad link, unreadable time...).
-      if ((err as any)?.status === 422) {
-        let message = 'The claim could not be processed.';
-        try {
-          const parsed = JSON.parse(String((err as any).body || '{}'));
-          if (typeof parsed.detail === 'string') message = parsed.detail;
-        } catch {
-          /* keep the generic sentence */
-        }
-        res.status(422).json({ error: message });
-        return;
-      }
-      res.status(502).json({ error: 'Backend pipeline unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend pipeline unavailable');
     }
   });
 
@@ -937,7 +1008,7 @@ async function startServer() {
     try {
       const data = await backendJson(`${BACKEND_URL}/api/ingest/media`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: forwardAuthHeaders(req, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(req.body || {}),
       });
       invalidateApiReadCache();
@@ -1009,12 +1080,13 @@ async function startServer() {
       ).toString();
       const data = await backendJson(`${BACKEND_URL}/api/ingest/bulk${qs ? `?${qs}` : ''}`, {
         method: 'POST',
+        headers: forwardAuthHeaders(req),
       });
       invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/ingest/bulk →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -1028,52 +1100,52 @@ async function startServer() {
       ).toString();
       const data = await backendJson(
         `${BACKEND_URL}/api/ingest/bulk/background${qs ? `?${qs}` : ''}`,
-        { method: 'POST' },
+        { method: 'POST', headers: forwardAuthHeaders(req) },
       );
       res.json(data);
     } catch (err) {
       console.error('POST /api/ingest/bulk/background →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── Languages a pull can cover, and which "auto" would cover next ─
-  app.get('/api/ingest/languages', async (_req, res) => {
+  app.get('/api/ingest/languages', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/ingest/languages`));
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/languages`, { headers: forwardAuthHeaders(req) }));
     } catch (err) {
       console.error('GET /api/ingest/languages →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── Progress of the current / latest background pull ─────────
-  app.get('/api/ingest/status', async (_req, res) => {
+  app.get('/api/ingest/status', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/ingest/status`));
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/status`, { headers: forwardAuthHeaders(req) }));
     } catch (err) {
       console.error('GET /api/ingest/status →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── Which language-model providers are in use (no secrets) ─
-  app.get('/api/llm/status', async (_req, res) => {
+  app.get('/api/llm/status', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/llm/status`));
+      res.json(await backendJson(`${BACKEND_URL}/api/llm/status`, { headers: forwardAuthHeaders(req) }));
     } catch (err) {
       console.error('GET /api/llm/status →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
   // ── Diagnostics for the latest pull: where the time went, and why posts were dropped ─
-  app.get('/api/ingest/report', async (_req, res) => {
+  app.get('/api/ingest/report', async (req, res) => {
     try {
-      res.json(await backendJson(`${BACKEND_URL}/api/ingest/report`));
+      res.json(await backendJson(`${BACKEND_URL}/api/ingest/report`, { headers: forwardAuthHeaders(req) }));
     } catch (err) {
       console.error('GET /api/ingest/report →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -1086,13 +1158,13 @@ async function startServer() {
     try {
       const data = await backendJson(
         `${BACKEND_URL}/api/claims/${encodeURIComponent(id)}/publish?channel=${encodeURIComponent(channel)}`,
-        { method: 'POST' },
+        { method: 'POST', headers: forwardAuthHeaders(req) },
       );
       invalidateApiReadCache();
       res.json(data);
     } catch (err) {
       console.error('POST /api/claims/:id/publish →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -1133,14 +1205,15 @@ async function startServer() {
   app.get('/api/claims/:id/verify-chain', async (req, res) => {
     const { id } = req.params;
     try {
-      const claimText = (await resolveClaimText(id)) || id;
+      const claimText = (await resolveClaimText(id, req)) || id;
       const data = await backendJson(
         `${BACKEND_URL}/api/claims/${encodeURIComponent(claimText)}/verify-chain`,
+        { headers: forwardAuthHeaders(req) },
       );
       res.json(data);
     } catch (err) {
       console.error('GET /api/claims/:id/verify-chain →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -1148,21 +1221,21 @@ async function startServer() {
   app.post('/api/claims/:id/review', async (req, res) => {
     const { id } = req.params;
     const approved = req.body?.status === 'approved' || req.body?.approved === true;
-    const claimText = await resolveClaimText(id);
-    if (!claimText) {
-      res.status(404).json({ error: 'Claim not found in backend' });
-      return;
-    }
     try {
+      const claimText = await resolveClaimText(id, req);
+      if (!claimText) {
+        res.status(404).json({ error: 'Claim not found in backend' });
+        return;
+      }
       const data = await backendJson(
         `${BACKEND_URL}/api/claims/${encodeURIComponent(claimText)}/review?approved=${approved}`,
-        { method: 'POST' },
+        { method: 'POST', headers: forwardAuthHeaders(req) },
       );
       invalidateApiReadCache();
       res.json({ success: true, backend: data });
     } catch (err) {
       console.error('POST /api/claims/:id/review →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 
@@ -1170,17 +1243,19 @@ async function startServer() {
   //    we record the approval and report the intended channels) ─
   app.post('/api/claims/:id/dispatch', async (req, res) => {
     const { id } = req.params;
-    const claimText = await resolveClaimText(id);
-    if (!claimText) {
-      res.status(404).json({ error: 'Claim not found in backend' });
-      return;
-    }
     try {
+      const claimText = await resolveClaimText(id, req);
+      if (!claimText) {
+        res.status(404).json({ error: 'Claim not found in backend' });
+        return;
+      }
       await backendJson(
         `${BACKEND_URL}/api/claims/${encodeURIComponent(claimText)}/review?approved=true`,
-        { method: 'POST' },
+        { method: 'POST', headers: forwardAuthHeaders(req) },
       );
-      const data = await backendJson(`${BACKEND_URL}/api/claims?limit=300`);
+      const data = await backendJson(`${BACKEND_URL}/api/claims?limit=300`, {
+        headers: forwardAuthHeaders(req),
+      });
       invalidateApiReadCache();
       const hit = (data.claims || []).find((c: any) => c.id === id);
       res.json({
@@ -1193,7 +1268,7 @@ async function startServer() {
       });
     } catch (err) {
       console.error('POST /api/claims/:id/dispatch →', err);
-      res.status(502).json({ error: 'Backend unavailable', detail: String(err) });
+      sendBackendError(res, err, 'Backend unavailable');
     }
   });
 

@@ -18,6 +18,7 @@ const VALID_PAGES: ReadonlySet<MainAppPage> = new Set<MainAppPage>([
   'evidence_review',
   'human_review',
   'counter_narrative',
+  'forbidden',
 ]);
 
 const INCIDENT_SCOPED_PAGES: ReadonlySet<MainAppPage> = new Set<MainAppPage>([

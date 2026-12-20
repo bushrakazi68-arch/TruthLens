@@ -167,10 +167,10 @@ def telegram_runtime_hooks() -> dict:
         "wait_for_seeding": wait_for_seeding,
         "pull_status": lambda: pull_job.snapshot(),
         "pull_report": lambda: pull_job.report(),
-        "ingest_languages": ingest_languages,
+        "ingest_languages": _get_ingest_languages,
         "start_pull": _start_pull_for_bot,
         "refresh_claim_evidence": _redraft_with_live_evidence,
-        "start_bulk_evidence_refresh": lambda: refresh_all_evidence(all_claims=False),
+        "start_bulk_evidence_refresh": lambda: _start_bulk_evidence_refresh(all_claims=False),
         "evidence_refresh_status": refresh_all_evidence_status,
     }
 
@@ -255,8 +255,15 @@ def _graph_input(post: dict) -> dict:
 
 # ─── Manual single post ingest ───────────────────────────────
 @app.post("/api/ingest")
-def ingest_single_post(text: str = "", source: str = "manual", url: str = "", author: str = "",
-                       published_at: str = ""):
+def ingest_single_post(
+    request: Request,
+    response: Response,
+    text: str = "",
+    source: str = "manual",
+    url: str = "",
+    author: str = "",
+    published_at: str = "",
+):
     """
     Manually submit a single post into the pipeline.
     Runs the real multi-agent graph and persists the result in Neo4j.
@@ -267,6 +274,9 @@ def ingest_single_post(text: str = "", source: str = "manual", url: str = "", au
     searched for other places that carried the claim, so the chain has an
     earliest sighting to point at.
     """
+    sec_svc.require_feature_access(
+        request, response, "submit_claim", require_edit=True, allow_anonymous=True
+    )
     wait_for_seeding()
     text = (text or "").strip()
     link = None
@@ -309,13 +319,16 @@ def ingest_single_post(text: str = "", source: str = "manual", url: str = "", au
 
 
 @app.post("/api/ingest/media")
-def ingest_media_and_verify(payload: dict):
+def ingest_media_and_verify(payload: dict, request: Request, response: Response):
     """
     Extraction middleware layer between uploaded media/files (image, video, audio,
     PDF, DOC/DOCX, CSV/TXT/JSON) or pasted links and TruthLens's 4 core LangGraph agents.
     Runs extraction + AI-generation check first, then feeds extracted content through
     the exact same `misinformation_graph.invoke(...)` workflow.
     """
+    sec_svc.require_feature_access(
+        request, response, "upload_verify", require_edit=True, allow_anonymous=True
+    )
     wait_for_seeding()
     filename = str(payload.get("filename") or "").strip()[:240]
     mime_type = str(payload.get("mimeType") or payload.get("mime_type") or "").strip()[:120]
@@ -432,12 +445,27 @@ def ingest_media_and_verify(payload: dict):
 
 # ─── List every processed claim (real Neo4j history) ─────────
 @app.get("/api/claims")
-def get_claims(limit: int = 100):
+def get_claims(request: Request, response: Response, limit: int = 100):
     """
     Return all claims processed so far, newest first, with their
     persisted detector / origin / spread / narrative fields, review
     decision and audit trail.
     """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        (
+            "dashboard",
+            "live_claims",
+            "investigation",
+            "spread_intelligence",
+            "evidence_review",
+            "human_review",
+            "counter_narrative",
+        ),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     claims = list_claims(limit=limit)
     review_queue = [
         c for c in claims
@@ -456,12 +484,19 @@ def get_claims(limit: int = 100):
 
 # ─── RAG evidence store (real Chroma vector DB) ──────────────
 @app.get("/api/evidence")
-def get_evidence(limit: int = 1000):
+def get_evidence(request: Request, response: Response, limit: int = 1000):
     """
     List the evidence documents indexed in the vector store (the same store the
     Narrative Drafter retrieves from): live evidence fetched for claims, the
     seeded fact-checks and anything a person injected.
     """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("evidence_review", "counter_narrative", "human_review", "dashboard"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     docs = list_documents(limit=limit)
 
     # Link each document back to the claims whose counter-narrative actually
@@ -576,8 +611,15 @@ def _redraft_with_live_evidence(claim: dict) -> dict:
 
 
 @app.post("/api/claims/{claim_id}/evidence/refresh")
-def refresh_claim_evidence(claim_id: str):
+def refresh_claim_evidence(claim_id: str, request: Request, response: Response):
     """Look for fresh evidence for one claim and redraft its counter-narrative from it."""
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("evidence_review", "counter_narrative", "human_review"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     match = [c for c in list_claims(limit=300) if c.get("id") == claim_id]
     if not match:
         raise HTTPException(status_code=404, detail="claim not found")
@@ -615,12 +657,7 @@ def _bulk_refresh_worker(claims: list):
     _evidence_run.update(state="done", finished_at=datetime.now(timezone.utc).isoformat())
 
 
-@app.post("/api/evidence/refresh")
-def refresh_all_evidence(all_claims: bool = False):
-    """
-    Fetch live evidence for the claims that have no counter-narrative yet (or
-    for every claim with all_claims=true) and redraft them. Runs in the background.
-    """
+def _start_bulk_evidence_refresh(all_claims: bool = False) -> dict:
     with _evidence_run_lock:
         if _evidence_run["state"] == "running":
             return {**_evidence_run, "started": False}
@@ -639,8 +676,31 @@ def refresh_all_evidence(all_claims: bool = False):
     return {**_evidence_run, "started": bool(claims)}
 
 
+@app.post("/api/evidence/refresh")
+def refresh_all_evidence(request: Request, response: Response, all_claims: bool = False):
+    """
+    Fetch live evidence for the claims that have no counter-narrative yet (or
+    for every claim with all_claims=true) and redraft them. Runs in the background.
+    """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("evidence_review", "counter_narrative"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
+    return _start_bulk_evidence_refresh(all_claims=all_claims)
+
+
 @app.get("/api/evidence/refresh/status")
-def refresh_all_evidence_status():
+def refresh_all_evidence_status(request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("evidence_review", "counter_narrative", "dashboard"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return dict(_evidence_run)
 
 
@@ -699,17 +759,26 @@ def publish_narrative(
 
 # ─── Available ingestion sources ─────────────────────────────
 @app.get("/api/sources")
-def list_sources():
+def list_sources(request: Request, response: Response):
     """
     Report every ingestion source and whether its API key is configured.
     `live` connectors run today; the rest are staged scaffolds.
     """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("pull_live", "dashboard", "live_claims", "evidence_review"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return {"sources": get_source_status()}
 
 
 # ─── Bulk ingest from all sources ────────────────────────────
 @app.post("/api/ingest/bulk")
 def ingest_bulk(
+    request: Request,
+    response: Response,
     include_news: bool = True,
     include_youtube: bool = True,
     include_rss: bool = True,
@@ -727,6 +796,9 @@ def ingest_bulk(
     The social sources are off by default; set their flag to true
     once the matching API key is present in backend/.env.
     """
+    sec_svc.require_feature_access(
+        request, response, "pull_live", require_edit=True, allow_anonymous=True
+    )
     wait_for_seeding()
     posts = fetch_all_posts(
         include_news=include_news,
@@ -1010,26 +1082,42 @@ def _run_pull_by_language(job: PullJob, sources: dict, per_language: int, langua
 
 
 @app.get("/api/llm/status")
-def llm_status():
+def llm_status(request: Request, response: Response):
     """Which language-model providers are in use: the primary (Groq), whether a
     fallback is configured, whether the primary is currently paused because its quota
     ran out, and running call totals. Contains no keys."""
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("dashboard", "pull_live", "submit_claim", "investigation"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return groq_llm.llm_status()
 
 
 @app.get("/api/ingest/report")
-def ingest_report():
+def ingest_report(request: Request, response: Response):
     """
     Diagnostics for the current or most recent pull: average seconds per post and
     how that splits between Groq, rate-limit waiting and everything else, average
     seconds per pipeline step, and the latest rejected posts with the reason each
     was dropped.
     """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("pull_live", "dashboard", "live_claims"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return pull_job.report()
 
 
 @app.post("/api/ingest/bulk/background")
 def ingest_bulk_background(
+    request: Request,
+    response: Response,
     include_news: bool = True,
     include_youtube: bool = True,
     include_rss: bool = True,
@@ -1055,6 +1143,9 @@ def ingest_bulk_background(
     second request while one is running returns that run's status instead of
     starting another (`started: false`).
     """
+    sec_svc.require_feature_access(
+        request, response, "pull_live", require_edit=True, allow_anonymous=True
+    )
     sources = dict(
         include_news=include_news,
         include_youtube=include_youtube,
@@ -1075,12 +1166,7 @@ def ingest_bulk_background(
     return {"started": started, "already_running": not started, "job": snapshot}
 
 
-@app.get("/api/ingest/languages")
-def ingest_languages():
-    """
-    The languages a pull can cover, how many claims each has stored, and which
-    ones "auto" would cover next. Powers the language choice beside Pull Live.
-    """
+def _get_ingest_languages() -> dict:
     coverage = _language_coverage()
     return {
         "languages": [
@@ -1094,15 +1180,45 @@ def ingest_languages():
     }
 
 
+@app.get("/api/ingest/languages")
+def ingest_languages(request: Request, response: Response):
+    """
+    The languages a pull can cover, how many claims each has stored, and which
+    ones "auto" would cover next. Powers the language choice beside Pull Live.
+    """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("pull_live", "dashboard", "live_claims"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
+    return _get_ingest_languages()
+
+
 @app.get("/api/ingest/status")
-def ingest_status():
+def ingest_status(request: Request, response: Response):
     """Progress of the current or most recent background pull."""
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("pull_live", "dashboard", "live_claims"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return pull_job.snapshot()
 
 
 # ─── Individual agent endpoints ──────────────────────────────
 @app.post("/api/claims/detect")
-def detect_misinformation(text: str):
+def detect_misinformation(text: str, request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("submit_claim", "upload_verify", "investigation"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     try:
         result = detect_claim(text)
     except DetectorUnavailable as e:
@@ -1118,6 +1234,8 @@ def detect_misinformation(text: str):
 
 @app.post("/api/claims/trace")
 def trace_claim_origin(
+    request: Request,
+    response: Response,
     claim: str,
     platform: str = "",
     url: str = "",
@@ -1125,6 +1243,13 @@ def trace_claim_origin(
     published_at: str = "",
     source_name: str = "",
 ):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("investigation", "submit_claim"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     result = trace_origin(
         claim,
         platform=platform,
@@ -1146,6 +1271,8 @@ def trace_claim_origin(
 
 @app.post("/api/claims/predict-spread")
 def predict_claim_spread(
+    request: Request,
+    response: Response,
     claim: str,
     severity: int = 5,
     suspicion_score: float = 0.0,
@@ -1153,6 +1280,13 @@ def predict_claim_spread(
     detection_confidence: float = 0.6,
     outlet_count: int = 1,
 ):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("spread_intelligence", "submit_claim"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     result = predict_spread(
         claim,
         severity=severity,
@@ -1176,7 +1310,14 @@ def predict_claim_spread(
 
 
 @app.post("/api/claims/draft")
-def draft_claim_narrative(claim: str):
+def draft_claim_narrative(claim: str, request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("counter_narrative", "submit_claim"),
+        require_edit=True,
+        allow_anonymous=True,
+    )
     result = draft_narrative(claim)
     return {
         "narrative": result.narrative,
@@ -1218,7 +1359,14 @@ def review_claim(claim_id: str, approved: bool, request: Request, response: Resp
 
 
 @app.get("/api/claims/{claim_id}/review")
-def get_claim_review(claim_id: str):
+def get_claim_review(claim_id: str, request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("human_review", "counter_narrative", "live_claims", "dashboard"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     review = get_review(claim_id)
     if review is None:
         return {
@@ -1272,7 +1420,7 @@ def translate_batch_payload(payload: dict):
 
 
 @app.get("/api/claims/{claim_id}/verify-chain")
-def verify_chain(claim_id: str):
+def verify_chain(claim_id: str, request: Request, response: Response):
     """
     Recompute this claim's SHA-256 audit chain and report whether it is intact.
 
@@ -1280,11 +1428,21 @@ def verify_chain(claim_id: str):
     whose stored hash no longer matches its contents, which is what makes the
     audit trail tamper-evident rather than merely present.
     """
+    sec_svc.require_feature_access(
+        request,
+        response,
+        ("investigation", "evidence_review", "human_review", "counter_narrative", "live_claims", "dashboard"),
+        require_edit=False,
+        allow_anonymous=True,
+    )
     return verify_claim_chain(claim_id)
 
 
 @app.post("/api/claims")
-def create_claim(claim: str):
+def create_claim(claim: str, request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request, response, "submit_claim", require_edit=True, allow_anonymous=True
+    )
     create_claim_node(claim)
     create_audit_event(claim, "claim_created", "Claim stored in the system")
     return {
@@ -1295,7 +1453,10 @@ def create_claim(claim: str):
 
 # ─── Full workflow ────────────────────────────────────────────
 @app.post("/api/workflow/run")
-def run_workflow(text: str):
+def run_workflow(text: str, request: Request, response: Response):
+    sec_svc.require_feature_access(
+        request, response, "submit_claim", require_edit=True, allow_anonymous=True
+    )
     wait_for_seeding()
     result = misinformation_graph.invoke({"text": text})
     return result

@@ -50,7 +50,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit(claimText, link)) {
-      setError(tr('Enter claim text or paste a link to continue.'));
+      setError(tr('Enter both the claim text and a valid link to continue.'));
       return;
     }
     setError('');
@@ -86,7 +86,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
                 {tr('Submit a claim')}
               </h3>
               <p className="text-xs text-[var(--text-muted)]">
-                {tr('Paste text, share a link, or upload a file to check.')}
+                {tr('Enter the claim text and source link, or upload a file to check.')}
               </p>
             </div>
           </div>
@@ -104,12 +104,12 @@ export const IngestModal: React.FC<IngestModalProps> = ({
           <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="ingest-text" className="block text-xs font-medium text-[var(--page-fg)]">
-                {tr('Claim or post text')}
+                {tr('Claim or post text')} <span className="text-rose-500">*</span>
               </label>
               <textarea
                 id="ingest-text"
                 rows={4}
-                required={!detected}
+                required
                 placeholder={tr('Paste a headline, quote, or post...')}
                 value={claimText}
                 onChange={(e) => setClaimText(e.target.value)}
@@ -119,7 +119,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
 
             <div className="space-y-1.5">
               <label htmlFor="ingest-link" className="block text-xs font-medium text-[var(--page-fg)]">
-                {tr('Link to post or article (optional)')}
+                {tr('Link to post or article')} <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <input
@@ -127,6 +127,7 @@ export const IngestModal: React.FC<IngestModalProps> = ({
                   type="text"
                   inputMode="url"
                   autoComplete="off"
+                  required
                   placeholder="https://..."
                   value={link}
                   onChange={(e) => setLink(e.target.value)}
