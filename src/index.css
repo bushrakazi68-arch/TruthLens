@@ -63,8 +63,8 @@
   --ln-heading: #F2F0EC;
   --ln-strong: #E2DFD9;
   --ln-nav: #D5D2CC;
-  --ln-body: #B8C0C8;
-  --ln-muted: #8B95A1;
+  --ln-body: #C4CCD4;
+  --ln-muted: #9AA5B2;
   --ln-accent: #FFB59C;
   --ln-line: rgba(242, 240, 236, 0.10);
   --ln-line-strong: rgba(242, 240, 236, 0.22);
@@ -108,9 +108,9 @@ html.light {
   --ln-heading: #0F1720;
   --ln-strong: #1B2531;
   --ln-nav: #525B66;
-  --ln-body: #525B66;
-  --ln-muted: #7A828C;
-  --ln-accent: #C43E00;
+  --ln-body: #47505A;
+  --ln-muted: #59626D;
+  --ln-accent: #B83A00;
   --ln-line: #DCD9D4;
   --ln-line-strong: #C5C0B8;
   --ln-hover: rgba(15, 23, 32, 0.05);

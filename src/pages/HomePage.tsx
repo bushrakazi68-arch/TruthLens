@@ -10,7 +10,11 @@ import { MainAppPage, type AuthUser } from '../types';
 import { FeedNavbar } from '../components/FeedNavbar';
 import { Globe3D } from '../components/Globe3D';
 import { GlassLayers3D, GlassNetwork3D, GlassShield3D } from '../components/GlassIcons3D';
-import { MethodologyWorkflow } from '../components/MethodologyWorkflow';
+const MethodologyWorkflow = React.lazy(() =>
+  import('../components/MethodologyWorkflow').then((m) => ({
+    default: m.MethodologyWorkflow,
+  })),
+);
 import { useLanguage } from '../context/LanguageContext';
 
 interface HomePageProps {
@@ -31,7 +35,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   const brandWrapRef = React.useRef<HTMLDivElement | null>(null);
   const [introPhase, setIntroPhase] = React.useState<'intro' | 'moving' | 'done'>(() => {
     if (typeof window === 'undefined') return 'done';
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.scrollY > 80) {
+    if (
+      window.innerWidth < 768 ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.scrollY > 80
+    ) {
       return 'done';
     }
     return 'intro';
@@ -198,6 +206,13 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="min-h-screen hero-atmosphere hero-flat text-[var(--ln-heading)] relative overflow-x-hidden flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[var(--accent-primary)] focus:text-[var(--accent-fg)] focus:text-sm focus:font-semibold"
+      >
+        {tr('Skip to main content')}
+      </a>
+
       {/* Top Navigation */}
       <FeedNavbar
         onSelectPage={setPage}
@@ -206,7 +221,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         introHidden={introHidden}
       />
 
-      <main className="relative z-10 max-w-[1280px] w-full mx-auto px-6 flex-1">
+      <main id="main-content" className="relative z-10 max-w-[1280px] w-full mx-auto px-4 sm:px-6 flex-1">
         {/* Viewport 1: hero */}
         <div className="min-h-[calc(100vh-76px)] flex flex-col justify-center py-6 sm:py-8">
           <section className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-6">
@@ -237,11 +252,11 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               <div
                 aria-label="TruthLens at a glance"
-                className="grid grid-cols-2 sm:grid-cols-4 max-w-[600px] border-t border-[var(--ln-line)] pt-5 divide-x divide-[var(--ln-line)]"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-y-4 sm:gap-y-0 max-w-[600px] border-t border-[var(--ln-line)] pt-5 sm:divide-x divide-[var(--ln-line)]"
               >
                 {heroStats.map((stat) => (
-                  <div key={stat.value} className="px-3 first:pl-0">
-                    <div className="font-display text-[19px] whitespace-nowrap font-semibold leading-tight text-[var(--ln-heading)]">
+                  <div key={stat.value} className="pr-3 sm:px-3 sm:first:pl-0">
+                    <div className="font-display text-[18px] sm:text-[19px] whitespace-nowrap font-semibold leading-tight text-[var(--ln-heading)]">
                       {stat.value}
                     </div>
                     <div className="text-[13px] leading-snug text-[var(--ln-muted)] mt-1">{tr(stat.label)}</div>
@@ -249,23 +264,23 @@ export const HomePage: React.FC<HomePageProps> = ({
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => setPage('dashboard')}
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] px-8 py-3.5 text-[14px] font-medium transition-all cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] px-7 py-3.5 text-[14px] font-medium transition-all cursor-pointer w-full sm:w-auto"
                 >
                   <span>{tr('Explore the platform')}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => scrollTo('methodology')}
-                  className="group inline-flex items-center gap-3 rounded-full px-3 py-2 text-[var(--ln-heading)] hover:text-[var(--ln-accent)] transition-colors cursor-pointer"
+                  className="group inline-flex items-center justify-center sm:justify-start gap-3 rounded-full px-3 py-2 text-[var(--ln-heading)] hover:text-[var(--ln-accent)] transition-colors cursor-pointer w-full sm:w-auto"
                 >
                   <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[var(--bg-surface)] border border-[var(--ln-line)] text-[var(--ln-accent)] shadow-sm">
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                    <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                   </span>
                   <span className="text-[14px] font-medium">{tr('View methodology')}</span>
                 </button>
@@ -385,7 +400,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </section>
 
-        <MethodologyWorkflow />
+        <React.Suspense fallback={<div id="methodology" className="py-16" aria-hidden="true" />}>
+          <MethodologyWorkflow />
+        </React.Suspense>
       </main>
 
       {/* Footer */}
@@ -404,7 +421,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <button
               type="button"
               onClick={() => setPage('admin')}
-              className="font-mono text-[12px] text-[var(--ln-heading)] hover:text-[var(--ln-accent)] underline-offset-4 hover:underline cursor-pointer"
+              className="font-mono text-[12px] min-h-[44px] inline-flex items-center px-2 text-[var(--ln-heading)] hover:text-[var(--ln-accent)] underline-offset-4 hover:underline cursor-pointer"
             >
               {tr('Django Admin')}
             </button>
