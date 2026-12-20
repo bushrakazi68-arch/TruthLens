@@ -33,6 +33,7 @@ import {
   triggerAlertCue,
   unlockAlertAudio,
   type AlertPreferences,
+  type AlertVoiceLanguage,
 } from '../lib/alertCue';
 import { TruthLensEyeMark } from './GlassIcons3D';
 import { LanguageDropdown } from './LanguageDropdown';
@@ -503,6 +504,30 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
       );
     }
   };
+
+  const handleVoiceLangChange = (nextLang: AlertVoiceLanguage) => {
+    const next: AlertPreferences = {
+      ...alertPrefs,
+      voiceLang: nextLang,
+      explicitlySet: true,
+    };
+    saveAlertPreferences(next);
+    setAlertPrefs(next);
+    if (next.soundEnabled || next.voiceEnabled) {
+      unlockAlertAudio();
+      triggerAlertCue(
+        {
+          level: 'critical',
+          cueKind: 'test_critical',
+          voiceLangOverride: nextLang,
+          lang,
+          force: true,
+        },
+        currentUser,
+        { ...next, voiceEnabled: true },
+      );
+    }
+  };
   return (
     <header className="sticky top-0 z-30 min-h-[64px] py-2 md:py-0 md:h-[68px] w-full bg-[var(--bg-navbar)] backdrop-blur-md border-b border-[var(--border-subtle)] px-3 sm:px-6 lg:px-8 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 transition-colors duration-200">
       <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-[200px] w-full md:w-auto">
@@ -617,24 +642,40 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={toggleAlertAudio}
-          className={`inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
-            audioActive
-              ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-              : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--page-fg)]'
-          }`}
-          title={
-            audioActive
-              ? tr('Alert buzzer & voice cues ON (click to mute)')
-              : tr('Alert buzzer & voice cues muted (click to enable)')
-          }
-          aria-label={audioActive ? 'Mute alert audio cues' : 'Enable alert audio cues'}
-          aria-pressed={audioActive}
-        >
-          {audioActive ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-        </button>
+        <div className="inline-flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={toggleAlertAudio}
+            className={`inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+              audioActive
+                ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                : 'bg-[var(--bg-sunken)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--page-fg)]'
+            }`}
+            title={
+              audioActive
+                ? tr('Alert buzzer & voice cues ON (click to mute)')
+                : tr('Alert buzzer & voice cues muted (click to enable)')
+            }
+            aria-label={audioActive ? 'Mute alert audio cues' : 'Enable alert audio cues'}
+            aria-pressed={audioActive}
+          >
+            {audioActive ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          <select
+            value={alertPrefs.voiceLang}
+            onChange={(e) => handleVoiceLangChange(e.target.value as AlertVoiceLanguage)}
+            aria-label="Alert buzzer voice language"
+            title={tr('Choose spoken language for critical buzzer alerts (English, Hindi, Telugu, or all 3)')}
+            className="h-8 sm:h-9 px-1.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[11px] font-medium text-[var(--page-fg)] cursor-pointer outline-none focus:border-[var(--accent-primary)] shrink-0"
+          >
+            <option value="auto">{tr('Voice: Auto')}</option>
+            <option value="en">EN</option>
+            <option value="hi">हिंदी</option>
+            <option value="te">తెలుగు</option>
+            <option value="all">EN+HI+TE</option>
+          </select>
+        </div>
 
         {hasFeatureAccess(currentUser, 'live_claims') && (
           <button
