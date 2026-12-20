@@ -217,6 +217,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       <button
         key={item.id}
         type="button"
+        data-tour={`nav-${item.id}`}
         onClick={() => selectPage(item.id)}
         className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer text-left border ${
           isActive
@@ -282,6 +283,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       <div className="px-4 pb-5 pt-3 border-t border-[var(--border-subtle)] space-y-3 shrink-0 relative">
         <button
           type="button"
+          data-tour="nav-profile"
           onClick={() => selectPage('profile')}
           className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer text-left border ${
             activePage === 'profile'
@@ -565,6 +567,7 @@ export const TopSearchHeader: React.FC<TopSearchHeaderProps> = ({
         {hasFeatureAccess(currentUser, 'live_claims') && (
           <button
             type="button"
+            data-tour="live-claims-btn"
             onClick={() => onOpenPage('live_claims')}
             className={`relative inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer shrink-0 ${
               activePage === 'live_claims'

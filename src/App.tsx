@@ -69,6 +69,25 @@ const GlobalVoiceAssistant = lazy(() =>
     default: m.GlobalVoiceAssistant,
   })),
 );
+const OnboardingTour = lazy(() =>
+  import('./components/OnboardingTour').then((m) => ({
+    default: m.OnboardingTour,
+  })),
+);
+
+const hasDoneOnboarding = (userId: string) => {
+  try {
+    return window.localStorage.getItem(`truthlens_onboarding_done_${userId}`) === '1';
+  } catch {
+    return true;
+  }
+};
+const clearOnboardingDone = (userId?: string) => {
+  if (!userId) return;
+  try {
+    window.localStorage.removeItem(`truthlens_onboarding_done_${userId}`);
+  } catch {}
+};
 import {
   buildHashForPage,
   clearPersistedNavigation,
@@ -416,6 +435,23 @@ function MisinformationContainmentApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePage]);
 
+  // Trigger the 5-step onboarding tour automatically on first-time login inside the workspace
+  useEffect(() => {
+    if (
+      !currentUser ||
+      activePage === 'home' ||
+      activePage === 'auth' ||
+      activePage === 'role_select' ||
+      activePage === 'admin'
+    ) {
+      return;
+    }
+    if (!hasDoneOnboarding(currentUser.id)) {
+      const t = window.setTimeout(() => setShowOnboardingTour(true), 450);
+      return () => window.clearTimeout(t);
+    }
+  }, [currentUser?.id, activePage === 'home' || activePage === 'auth' || activePage === 'role_select' || activePage === 'admin']);
+
   /** "Telugu 5, Hindi 3, English 5, Marathi 4" - what a finished pull produced. */
   const describePull = (s: PullStatus) =>
     Object.entries(s.by_language ?? {})
@@ -754,6 +790,7 @@ function MisinformationContainmentApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => loadSavedSidebarState().hidden);
+  const [showOnboardingTour, setShowOnboardingTour] = useState(false);
 
   const handleSetSidebarHidden = (hidden: boolean) => {
     setSidebarHidden(hidden);
@@ -1111,6 +1148,10 @@ function MisinformationContainmentApp() {
                     onLogout={handleLogout}
                     onSessionExpired={handleSessionExpired}
                     onNavigate={setActivePage}
+                    onReplayTour={() => {
+                      clearOnboardingDone(currentUser?.id);
+                      setShowOnboardingTour(true);
+                    }}
                   />
                 )}
             </div>
@@ -1150,6 +1191,21 @@ function MisinformationContainmentApp() {
         hasFeatureAccess(currentUser, 'voice_ai') && (
           <Suspense fallback={null}>
             <GlobalVoiceAssistant />
+          </Suspense>
+        )}
+      {currentUser &&
+        showOnboardingTour &&
+        activePage !== 'home' &&
+        activePage !== 'auth' &&
+        activePage !== 'role_select' &&
+        activePage !== 'admin' && (
+          <Suspense fallback={null}>
+            <OnboardingTour
+              user={currentUser}
+              isOpen={showOnboardingTour}
+              onNavigate={setActivePage}
+              onClose={() => setShowOnboardingTour(false)}
+            />
           </Suspense>
         )}
     </>

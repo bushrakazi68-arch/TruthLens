@@ -6,6 +6,7 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  Compass,
   Edit3,
   Globe,
   Loader2,
@@ -29,6 +30,7 @@ interface ProfilePageProps {
   onLogout: () => Promise<void>;
   onSessionExpired?: () => void;
   onNavigate: (page: MainAppPage) => void;
+  onReplayTour?: () => void;
 }
 
 function formatEpoch(epoch?: number): string {
@@ -60,6 +62,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onLogout,
   onSessionExpired,
   onNavigate,
+  onReplayTour,
 }) => {
   const { tr, setLang } = useLanguage();
   const [editing, setEditing] = useState(false);
@@ -282,7 +285,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {onReplayTour && (
+              <button
+                type="button"
+                onClick={onReplayTour}
+                className="px-3.5 py-2 rounded-lg border border-[#F5B98E] bg-[#FFF4EC] hover:bg-[#FFE6D5] text-xs font-semibold text-[#A83800] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{tr('Replay Tour')}</span>
+              </button>
+            )}
             {!canEditFeature(currentUser, 'profile') ? (
               <span className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-xs font-medium">
                 {tr('View only')}
