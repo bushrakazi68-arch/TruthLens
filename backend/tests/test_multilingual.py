@@ -36,9 +36,7 @@ MARATHI_HOAX = "व्हायरल मेसेज: हा चमत्का
 ENGLISH = "City council approves new budget for road maintenance next quarter"
 
 
-# --------------------------------------------------------------------------
 # Language detection
-# --------------------------------------------------------------------------
 class TestDetectLanguage(unittest.TestCase):
     def test_TC110_telugu_script_is_telugu(self):
         self.assertEqual(detect_language(TELUGU_HOAX), "te")
@@ -68,9 +66,7 @@ class TestDetectLanguage(unittest.TestCase):
             self.assertEqual(detect_language(text), "en")
 
 
-# --------------------------------------------------------------------------
 # Ranking: non-English posts must be able to win a place in the top-N
-# --------------------------------------------------------------------------
 class TestIndicSuspicionRanking(unittest.TestCase):
     def test_TC118_telugu_hoax_outranks_neutral_telugu(self):
         self.assertGreater(im._suspicion_score(TELUGU_HOAX), im._suspicion_score(TELUGU_NEUTRAL))
@@ -125,9 +121,7 @@ class TestIndicSuspicionRanking(unittest.TestCase):
         self.assertEqual(im.fetch_single_post(ENGLISH)["language"], "en")
 
 
-# --------------------------------------------------------------------------
 # Batch selection: reserved slots per language
-# --------------------------------------------------------------------------
 def _ranked(counts, english=20):
     """English posts score 0.9 down; regional posts score far lower - the real
     situation that left Telugu out of every pull."""
@@ -225,9 +219,7 @@ class TestLanguageQuota(unittest.TestCase):
         self.assertEqual(sum(1 for p in posts if p["language"] == "te"), 3)
 
 
-# --------------------------------------------------------------------------
 # RSS: Telugu feeds present, fetched in parallel, one bad feed harms nothing
-# --------------------------------------------------------------------------
 RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>t</title>
 <item><title>{title}</title><link>http://example.test/{n}</link>
@@ -330,9 +322,7 @@ class TestRssFeeds(unittest.TestCase):
         self.assertTrue(any(TELUGU_HOAX in p["text"] for p in posts))
 
 
-# --------------------------------------------------------------------------
 # Text handling
-# --------------------------------------------------------------------------
 class TestTeluguText(unittest.TestCase):
     def test_TC133_telugu_characters_are_preserved(self):
         self.assertEqual(normalize_text(TELUGU_NEUTRAL), TELUGU_NEUTRAL)
@@ -347,9 +337,7 @@ class TestTeluguText(unittest.TestCase):
         self.assertNotIn("‌", normalize_text("hello‌world"))
 
 
-# --------------------------------------------------------------------------
 # Detector, pipeline and translation
-# --------------------------------------------------------------------------
 MODEL_REPLY = (
     "MISINFORMATION: true\nCONFIDENCE: 0.9\nSEVERITY: 8\n"
     "CLAIM: A herbal drink cures cancer\nRATIONALE: fake cure\nHARM: delays treatment\n"

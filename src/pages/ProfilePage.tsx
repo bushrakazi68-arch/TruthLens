@@ -573,7 +573,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 type="url"
                 value={website}
                 onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://example.org"
+                placeholder="https://asjadkhan.in"
                 className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-sm text-[var(--page-fg)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>

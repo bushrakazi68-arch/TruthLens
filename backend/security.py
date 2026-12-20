@@ -54,7 +54,6 @@ def install_log_redaction() -> None:
             lgr.addFilter(flt)
 
 
-# ------------------------------------------------------------------ rate limiter
 class SlidingWindowRateLimiter:
     """Thread-safe in-memory sliding-window rate limiter keyed by (bucket, client_ip)."""
 
@@ -142,7 +141,6 @@ async def rate_limit_middleware(request: Request, call_next):
     return await call_next(request)
 
 
-# ------------------------------------------------------------------ system audit log
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_MEMORY: collections.deque[dict[str, Any]] = collections.deque(maxlen=500)
 
@@ -260,7 +258,6 @@ def list_system_audit_logs(limit: int = 200, action_filter: str = "") -> list[di
     return rows
 
 
-# ------------------------------------------------------------------ RBAC helper
 def require_feature_access(
     request: Request,
     response: Response,

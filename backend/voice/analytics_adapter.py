@@ -35,9 +35,7 @@ import llm as groq_llm
 from storage.vector_store import count_documents, list_documents
 
 
-# ---------------------------------------------------------------------------
 # Geographic taxonomy & outlet-region mapping (honest, explicit coverage)
-# ---------------------------------------------------------------------------
 
 _INDIA_OUTLETS = {
     "times of india", "ndtv", "ndtv india", "amar ujala", "dainik bhaskar",
@@ -269,10 +267,8 @@ _REGION_ALIASES = {
 }
 
 
-# ---------------------------------------------------------------------------
 # Short-lived read-only cache (10s TTL) so follow-up voice turns answer fast
 # without hammering Neo4j Aura on every turn; invalidated after new investigations.
-# ---------------------------------------------------------------------------
 
 _CACHE_TTL_S = float(os.getenv("VOICE_ANALYTICS_CACHE_TTL_S", "10.0"))
 _cache_lock = threading.Lock()
@@ -318,9 +314,7 @@ def _get_doc_count_cached() -> int:
     return cnt
 
 
-# ---------------------------------------------------------------------------
 # Helpers matching existing TruthLens semantics
-# ---------------------------------------------------------------------------
 
 def severity_band(sev: Any) -> str:
     val = int(sev) if isinstance(sev, (int, float)) else 5
@@ -575,9 +569,7 @@ def _summarize_claims(claims: list[dict], evidence_count: int) -> dict[str, Any]
     }
 
 
-# ---------------------------------------------------------------------------
 # Public Read-Only Analytics Operations
-# ---------------------------------------------------------------------------
 
 def get_current_analytics(
     *,

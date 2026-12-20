@@ -206,7 +206,6 @@ def run_polling_blocking(**hooks: Any) -> None:
     _polling_loop(client)
 
 
-# ---------------------------------------------------------------- FastAPI Router
 
 telegram_router = APIRouter(prefix="/api/telegram", tags=["telegram-bot"])
 

@@ -80,7 +80,6 @@ def _resolve_claim_text(claim_id_or_text: str) -> tuple[str, dict | None]:
     return target, None
 
 
-# ---------------------------------------------------------------- Dashboard / Overview
 
 def fetch_dashboard_overview(time_period: str = "all") -> dict[str, Any]:
     try:
@@ -96,7 +95,6 @@ def fetch_dashboard_overview(time_period: str = "all") -> dict[str, Any]:
         }
 
 
-# ---------------------------------------------------------------- Claim Investigation & Quick Detect
 
 def quick_detect_only(text: str) -> dict[str, Any]:
     """Run Stage 1 Claim Detector rubric without mutating Neo4j."""
@@ -360,7 +358,6 @@ def build_claim_counter_variants(detail: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------- HITL Edit, Review & Publish
 
 def edit_claim_narrative(claim_id: str, edited_text: str) -> dict[str, Any]:
     cleaned = (edited_text or "").strip()
@@ -505,7 +502,6 @@ def refresh_claim_evidence_sync(claim_id: str) -> dict[str, Any]:
         return {"ok": False, "error": f"Evidence refresh failed ({type(exc).__name__}): {exc}"}
 
 
-# ---------------------------------------------------------------- Evidence Store
 
 def fetch_evidence_store(
     *,
@@ -599,7 +595,6 @@ def evidence_refresh_status() -> dict[str, Any]:
     return {"state": "idle", "total": 0, "done": 0, "found": 0, "drafted": 0, "failed": 0}
 
 
-# ---------------------------------------------------------------- Pull Live Bridge
 
 def pull_status_snapshot() -> dict[str, Any]:
     hook = _get_hook("pull_status")
@@ -632,7 +627,6 @@ def start_pull_job(spec: str = "core") -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------- Methodology / Geo / Trends / Compare / Q&A
 
 def fetch_system_methodology() -> dict[str, Any]:
     try:
@@ -759,7 +753,6 @@ def answer_analytics_question(question: str, target_lang: str = "en") -> str:
     return answer
 
 
-# ---------------------------------------------------------------- Voice Note Transcription
 
 def transcribe_telegram_voice(audio_bytes: bytes, mime_type: str = "audio/ogg") -> tuple[str, str]:
     """
@@ -812,7 +805,6 @@ def transcribe_telegram_voice(audio_bytes: bytes, mime_type: str = "audio/ogg") 
         return "", f"Voice transcription failed ({type(exc).__name__}). Please send text instead."
 
 
-# ---------------------------------------------------------------- Media / File Upload Verification
 
 def verify_uploaded_media(
     raw_bytes: bytes,
@@ -896,7 +888,6 @@ def verify_uploaded_media(
     }
 
 
-# ---------------------------------------------------------------- Live Investigation Engine (Journalist Mode)
 
 def start_or_get_live_investigation(claim_id_or_headline: str) -> dict[str, Any]:
     """Start or resume a live breaking-news investigation session (no login required)."""
@@ -969,7 +960,6 @@ def ask_live_investigation_chat(session_id: str, question: str, language: str = 
         return {"ok": False, "error": f"Story AI chat failed ({type(exc).__name__}): {exc}"}
 
 
-# ---------------------------------------------------------------- Human Review Queue (Unclaimed News Desk)
 
 def list_queue_items(
     *,
@@ -1102,7 +1092,6 @@ def finalize_queue_item(news_id: str, verdict: str, draft: dict[str, Any], admin
         return {"ok": False, "error": str(exc)}
 
 
-# ---------------------------------------------------------------- Admin Hub Overview & PDF Reports
 
 def fetch_admin_overview() -> dict[str, Any]:
     """Read-only summary matching AdminPage (no passwords, tokens, or PII)."""

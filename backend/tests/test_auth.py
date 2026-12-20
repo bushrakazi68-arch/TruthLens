@@ -311,7 +311,7 @@ class AuthArgon2AndJwtTests(unittest.TestCase):
         self.assertFalse(expired)
         self.assertEqual(claims["role"], "superadmin")
 
-        user_tok, _ = auth.create_jwt_token({"id": "usr_1", "name": "Bob", "role": "Member"})
+        user_tok, _ = auth.create_jwt_token({"id": "usr_1", "name": "Asjad Khan", "role": "Member"})
         bad_admin, _ = auth.decode_admin_jwt(user_tok)
         self.assertIsNone(bad_admin)
 

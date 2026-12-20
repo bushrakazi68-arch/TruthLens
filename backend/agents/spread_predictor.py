@@ -1,26 +1,4 @@
-"""
-Spread Predictor agent.
-
-Transparent, feature-based risk + reach projection for a claim. There is no
-trained model here (we have no labelled spread data); instead every number is
-derived from signals we actually observe:
-
-  - detector severity (1-10) and confidence
-  - the ingestion suspicion score (0-1)
-  - how many distinct outlets have carried the claim (from the Origin Tracer)
-  - how fast those sightings arrived (outlets per day, from the timeline)
-
-The claim's propagation graph (Claim -> Sources it appeared on, plus projected
-susceptible clusters) is assembled from the observed outlet chain, so the
-`predicted_reach` node count reflects real structure rather than a constant.
-
-PyTorch Geometric is OPTIONAL. When it is installed (a laptop, or any host with
-roughly 1 GB+ of RAM) the graph is built as a PyG `Data` object. When it is not
-(the lightweight free-tier deploy image, which has no room for ~225 MB of
-PyTorch) the same graph size is computed with plain arithmetic. Only the node
-count is ever read from the graph, so both paths return identical results;
-`GRAPH_BACKEND` reports which one is active.
-"""
+"""Spread Predictor agent — weighted feature-based risk score and 6h reach projection."""
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -124,7 +102,6 @@ def predict_spread(
 
     velocity = _velocity(timeline)
 
-    # --- normalised features (each 0..1) ---
     f_sev = min(max(severity, 1), 10) / 10.0
     f_susp = min(max(suspicion_score, 0.0), 1.0)
     f_vel = min(velocity / 5.0, 1.0)          # 5+ outlets/day == maxed
@@ -143,10 +120,8 @@ def predict_spread(
     penalty = 1.0 if is_misinformation else 0.4
     risk = round(min(raw * penalty, 1.0), 3)
 
-    # --- reproduction factor ---
     r0 = round(0.8 + risk * 3.6 + f_vel * 0.6, 2)   # ~0.8 .. 5.0
 
-    # --- current reach (ballpark, from outlets that carried it) ---
     if timeline:
         base = sum(
             _PLATFORM_AUDIENCE.get((t.get("platform") or "").lower(), 5000)
@@ -156,12 +131,10 @@ def predict_spread(
         base = _PLATFORM_AUDIENCE["manual"]
     current = int(base * (0.5 + risk))
 
-    # --- 6h projection: one ~6h "generation" of geometric growth ---
     proj_unc = int(min(current * max(r0, 1.0), current * 20 + 5_000_000))
     proj_con = int(current * max(min(r0, 1.15), 1.0))   # containment pushes R0 -> ~1
     reduction = round((proj_unc - proj_con) / proj_unc * 100, 1) if proj_unc > 0 else 0.0
 
-    # --- size of the propagation graph ---
     # Observed chain: one node per outlet that carried the claim (outlet -> next
     # outlet). Projected: susceptible clusters hanging off the last observed
     # outlet, scaled by risk.
