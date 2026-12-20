@@ -467,7 +467,6 @@ class LiveInvestigationService:
             except Exception:
                 pass
 
-    # ─── Contextual AI Investigation Chat & Voice Brief ──────────────────────
 
     def answer_chat(self, session_id: str, question: str, language: str = "en") -> dict[str, Any]:
         sess = self.store.get_full_session(session_id)

@@ -218,7 +218,6 @@ async def safe_global_exception_handler(_request: Request, exc: Exception):
         content={"detail": "An unexpected internal error occurred. Please try again."},
     )
 
-# ─── Health Check ────────────────────────────────────────────
 app.include_router(voice_router)
 
 app.include_router(live_investigation_router)
@@ -253,7 +252,6 @@ def _graph_input(post: dict) -> dict:
     }
 
 
-# ─── Manual single post ingest ───────────────────────────────
 @app.post("/api/ingest")
 def ingest_single_post(
     request: Request,
@@ -443,7 +441,6 @@ def ingest_media_and_verify(payload: dict, request: Request, response: Response)
     }
 
 
-# ─── List every processed claim (real Neo4j history) ─────────
 @app.get("/api/claims")
 def get_claims(request: Request, response: Response, limit: int = 100):
     """
@@ -482,7 +479,6 @@ def get_claims(request: Request, response: Response, limit: int = 100):
     }
 
 
-# ─── RAG evidence store (real Chroma vector DB) ──────────────
 @app.get("/api/evidence")
 def get_evidence(request: Request, response: Response, limit: int = 1000):
     """
@@ -704,7 +700,6 @@ def refresh_all_evidence_status(request: Request, response: Response):
     return dict(_evidence_run)
 
 
-# ─── Publish an approved counter-narrative ───────────────────
 @app.post("/api/claims/{claim_id}/publish")
 def publish_narrative(
     claim_id: str,
@@ -757,7 +752,6 @@ def publish_narrative(
     }
 
 
-# ─── Available ingestion sources ─────────────────────────────
 @app.get("/api/sources")
 def list_sources(request: Request, response: Response):
     """
@@ -774,7 +768,6 @@ def list_sources(request: Request, response: Response):
     return {"sources": get_source_status()}
 
 
-# ─── Bulk ingest from all sources ────────────────────────────
 @app.post("/api/ingest/bulk")
 def ingest_bulk(
     request: Request,
@@ -832,7 +825,6 @@ def ingest_bulk(
     }
 
 
-# ─── Background bulk ingest (non-blocking) ───────────────────
 pull_job = PullJob()
 
 # Default batch size for a background pull. Lower it on a small host with
@@ -1209,7 +1201,6 @@ def ingest_status(request: Request, response: Response):
     return pull_job.snapshot()
 
 
-# ─── Individual agent endpoints ──────────────────────────────
 @app.post("/api/claims/detect")
 def detect_misinformation(text: str, request: Request, response: Response):
     sec_svc.require_feature_access(
@@ -1326,7 +1317,6 @@ def draft_claim_narrative(claim: str, request: Request, response: Response):
     }
 
 
-# ─── Human review endpoints ───────────────────────────────────
 @app.post("/api/claims/{claim_id}/review")
 def review_claim(claim_id: str, approved: bool, request: Request, response: Response):
     actor = sec_svc.require_feature_access(
@@ -1451,7 +1441,6 @@ def create_claim(claim: str, request: Request, response: Response):
     }
 
 
-# ─── Full workflow ────────────────────────────────────────────
 @app.post("/api/workflow/run")
 def run_workflow(text: str, request: Request, response: Response):
     sec_svc.require_feature_access(

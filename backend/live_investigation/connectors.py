@@ -229,7 +229,6 @@ def _parse_feed_date(entry: Any) -> str:
     return ""
 
 
-# ─── Individual Connectors ────────────────────────────────────────────────────
 
 def _connect_google_news_rss(
     query: str,
@@ -749,7 +748,6 @@ def _connect_social_status_and_reddit(query: str, keywords: list[str]) -> tuple[
     return items, statuses
 
 
-# ─── Deduplication, Classification & Evidence Bucketing ───────────────────────
 
 def classify_finding(item: dict[str, Any]) -> dict[str, Any]:
     """

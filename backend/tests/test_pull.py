@@ -37,9 +37,7 @@ def finished(job):
     return job.snapshot()["state"] in ("done", "error")
 
 
-# --------------------------------------------------------------------------
 # The job itself
-# --------------------------------------------------------------------------
 class TestPullJob(unittest.TestCase):
     def test_TC87_start_returns_immediately_and_reports_running(self):
         gate = threading.Event()
@@ -130,9 +128,7 @@ class TestPullJob(unittest.TestCase):
         self.assertEqual((snap["state"], snap["run_id"], snap["started_at"]), ("idle", 0, None))
 
 
-# --------------------------------------------------------------------------
 # The HTTP endpoints, on the real app with the pipeline stubbed
-# --------------------------------------------------------------------------
 POSTS = [{"text": f"claim {i}", "platform": "rss", "source": "x", "url": f"http://x/{i}"}
          for i in range(3)]
 

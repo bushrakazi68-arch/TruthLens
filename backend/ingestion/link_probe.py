@@ -79,7 +79,6 @@ class LinkInfo:
         }
 
 
-# ─── small helpers ───────────────────────────────────────────
 
 def clean_url(raw: str) -> str:
     """Trim, add https:// when the scheme was left off, and reject anything but http(s)."""
@@ -160,7 +159,6 @@ def snowflake_time(post_id: str) -> str:
         return ""
 
 
-# ─── safe fetching ───────────────────────────────────────────
 
 class UnsafeAddress(OSError):
     pass
@@ -259,7 +257,6 @@ def fetch(url: str, *, timeout: float = TIMEOUT_S, max_bytes: int = MAX_BYTES) -
     return final, ctype, text
 
 
-# ─── page parsing ────────────────────────────────────────────
 
 class _Meta(HTMLParser):
     """Collects the handful of tags that describe a page. Ignores everything else."""
@@ -357,7 +354,6 @@ def parse_page(markup: str) -> dict:
     }
 
 
-# ─── platform specifics ──────────────────────────────────────
 
 _TWEET = re.compile(r"/status(?:es)?/(\d+)")
 
@@ -446,7 +442,6 @@ def _short(e: Exception) -> str:
     return (str(e) or type(e).__name__)[:80]
 
 
-# ─── entry point ─────────────────────────────────────────────
 
 def probe_link(raw_url: str) -> LinkInfo:
     """Read what a link says about itself. Never raises."""

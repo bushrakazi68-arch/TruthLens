@@ -255,9 +255,7 @@ class TestDetectorUnavailable(unittest.TestCase):
         self.assertEqual(r.status_code, 503)
 
 
-# --------------------------------------------------------------------------
 # Fetching: grouping by language and "seen" handling
-# --------------------------------------------------------------------------
 def raw(text, lang_hint=None, source="x"):
     p = {"text": text, "platform": "rss", "source": source, "url": "http://x/" + text[:6]}
     if lang_hint:

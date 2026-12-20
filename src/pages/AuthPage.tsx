@@ -360,7 +360,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           autoComplete="name"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder={tr('First name Middle name Last name')}
+                          placeholder={tr('e.g. Asjad Khan')}
                           className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[14px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
                         />
                       </div>
@@ -415,7 +415,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="name@organization.org"
+                        placeholder="asjad.khan@newsdesk.in"
                         className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[var(--ln-panel)] border border-[var(--ln-line-strong)] text-[14px] text-[var(--ln-heading)] placeholder:text-[var(--ln-muted)] focus:outline-none focus:border-[#14E6B8] transition-colors"
                       />
                       <Mail className="w-4 h-4 text-[var(--ln-muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

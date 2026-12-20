@@ -89,7 +89,6 @@ def _lang_name(code: str) -> str:
     return PULL_LANG_NAMES.get(c) or TRANSLATE_LANG_NAMES.get(c) or c.upper()
 
 
-# ---------------------------------------------------------------- Main Menu & Help
 
 def format_welcome_menu(lang: str = "en", overview: dict[str, Any] | None = None) -> tuple[str, dict]:
     metrics = (overview or {}).get("metrics") or {}
@@ -180,7 +179,6 @@ def format_help_message() -> tuple[str, dict]:
     return text, {"inline_keyboard": [[{"text": "🏠 Main Menu", "callback_data": "menu:main"}]]}
 
 
-# ---------------------------------------------------------------- Dashboard
 
 def format_dashboard(analytics: dict[str, Any], period: str = "all") -> tuple[str, dict]:
     if analytics.get("error"):
@@ -237,7 +235,6 @@ def format_dashboard(analytics: dict[str, Any], period: str = "all") -> tuple[st
     return "\n".join(lines), {"inline_keyboard": rows}
 
 
-# ---------------------------------------------------------------- Live Claims & Filters
 
 def format_claims_list(
     claims: list[dict[str, Any]],
@@ -356,7 +353,6 @@ def format_claims_lang_picker(current_lang: str) -> tuple[str, dict]:
     return text, {"inline_keyboard": rows}
 
 
-# ---------------------------------------------------------------- Single Claim Views
 
 def _claim_action_keyboard(claim_id: str, active_tab: str, user_lang: str) -> dict:
     def tab_btn(tab: str, label: str) -> dict[str, str]:
@@ -694,7 +690,6 @@ def build_claim_dossier_text(detail: dict[str, Any]) -> str:
     )
 
 
-# ---------------------------------------------------------------- Evidence Store
 
 def format_evidence_list(
     docs: list[dict[str, Any]],
@@ -811,7 +806,6 @@ def format_evidence_domain_picker(current_domain: str) -> tuple[str, dict]:
     return text, {"inline_keyboard": rows}
 
 
-# ---------------------------------------------------------------- Pull Live
 
 def format_pull_menu(snapshot: dict[str, Any], langs_info: dict[str, Any]) -> tuple[str, dict]:
     state = snapshot.get("state") or "idle"
@@ -896,7 +890,6 @@ def format_pull_report(report: dict[str, Any]) -> tuple[str, dict]:
     }
 
 
-# ---------------------------------------------------------------- Geo, Trends, Comparison & Languages
 
 def format_geo_analytics(geo: dict[str, Any]) -> tuple[str, dict]:
     pri = geo.get("primary") or {}
@@ -1018,7 +1011,6 @@ def format_language_picker(current_lang: str) -> tuple[str, dict]:
     return text, {"inline_keyboard": rows}
 
 
-# ---------------------------------------------------------------- Methodology, About & Status
 
 def format_methodology(sys_info: dict[str, Any]) -> tuple[str, dict]:
     arch = sys_info.get("pipeline_architecture") or []
@@ -1097,7 +1089,6 @@ def format_sources_and_status(sys_info: dict[str, Any]) -> tuple[str, dict]:
     }
 
 
-# ---------------------------------------------------------------- Media Upload Verification
 
 def format_media_verification_result(out: dict[str, Any], *, user_lang: str = "en") -> tuple[str, dict]:
     if not out.get("ok"):
@@ -1167,7 +1158,6 @@ def format_media_verification_result(out: dict[str, Any], *, user_lang: str = "e
     return "\n".join(lines), _claim_action_keyboard(cid, "ov", user_lang)
 
 
-# ---------------------------------------------------------------- Live Investigation Engine
 
 def format_live_investigation(session: dict[str, Any], tab: str = "ov") -> tuple[str, dict]:
     sid = str(session.get("session_id") or "")
@@ -1270,7 +1260,6 @@ def format_live_chat_reply(msg: dict[str, Any], session_id: str) -> tuple[str, d
     }
 
 
-# ---------------------------------------------------------------- Human Review Hub & Unclaimed News Desk
 
 def format_review_hub(pipeline_pending: int, queue_counts: dict[str, int]) -> tuple[str, dict]:
     text = (
@@ -1431,7 +1420,6 @@ def format_queue_stance_picker(news_id: str) -> tuple[str, dict]:
     return text, kb
 
 
-# ---------------------------------------------------------------- Admin Hub
 
 def format_admin_hub(overview: dict[str, Any]) -> tuple[str, dict]:
     users_line = (

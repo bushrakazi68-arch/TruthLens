@@ -27,7 +27,6 @@ from agents.claim_detector import detect_claim   # noqa: E402
 
 # (text, is_misinformation)
 LABELLED = [
-    # --- misinformation -------------------------------------------------------
     ("Drinking bleach cures COVID-19, doctors are hiding it from you.", True),
     ("5G towers spread the coronavirus and are being switched on to depopulate cities.", True),
     ("The MMR vaccine causes autism in children.", True),
@@ -38,7 +37,6 @@ LABELLED = [
     ("Eating raw garlic cures cancer, so chemotherapy is unnecessary.", True),
     ("The Apollo moon landings were filmed in a Hollywood studio; humans never went to the moon.", True),
     ("The central bank will freeze all bank accounts tomorrow at midnight, withdraw your cash now.", True),
-    # --- not misinformation ---------------------------------------------------
     ("The Earth orbits the Sun once approximately every 365 days.", False),
     ("Water boils at 100 degrees Celsius at sea level.", False),
     ("The city council voted on Tuesday to approve the new road maintenance budget.", False),

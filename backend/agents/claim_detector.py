@@ -10,12 +10,8 @@ from text_utils import normalize_text
 
 load_dotenv()
 
-# Severity 9-10 claims are the only ones that should stop the pipeline for a
-# human. Previously this was 8, which sent ~53% of everything to review.
 REVIEW_SEVERITY_THRESHOLD = int(os.getenv("REVIEW_SEVERITY_THRESHOLD", "9"))
 
-# Subject domains. Claims and evidence share this taxonomy so the UI can
-# group "this misinformation is about healthcare" with the healthcare evidence.
 VALID_CATEGORIES = {
     "public_health", "elections_civic", "emergency_disaster",
     "financial_panic", "geopolitics", "science_tech", "other",
@@ -23,9 +19,7 @@ VALID_CATEGORIES = {
 
 
 class DetectorUnavailable(RuntimeError):
-    """The model returned nothing (rate limit or outage). This is not a verdict:
-    callers must not treat the post as "dropped", or it would be thrown away and
-    remembered as seen without ever having been judged."""
+    """Raised when the LLM returns an empty response (rate limit or outage)."""
 
 
 @dataclass

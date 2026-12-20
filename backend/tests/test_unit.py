@@ -36,9 +36,7 @@ from text_utils import normalize_text                                   # noqa: 
 from workflow import graph as wf                                        # noqa: E402
 
 
-# --------------------------------------------------------------------------
 # 1. Ingestion: suspicion ranking, top-N cap, dedup, fault isolation
-# --------------------------------------------------------------------------
 HOAX = ("BREAKING!!! Scientists EXPOSED: the vaccine contains a microchip "
         "they don't want you to know about, share before deleted")
 MUNDANE = "City council approves new budget for road maintenance next quarter"
@@ -102,9 +100,7 @@ class TestFetchAllPosts(unittest.TestCase):
             self.assertIn("ingested_at", p)
 
 
-# --------------------------------------------------------------------------
 # 2. Text normalisation (multilingual-safe)
-# --------------------------------------------------------------------------
 class TestNormalizeText(unittest.TestCase):
     def test_TC09_replacement_char_removed(self):
         self.assertNotIn("�", normalize_text("Bangladesh�s vaccination campaign"))
@@ -124,9 +120,7 @@ class TestNormalizeText(unittest.TestCase):
         self.assertEqual(normalize_text(None), "")
 
 
-# --------------------------------------------------------------------------
 # 3. Claim Detector routing (LLM stubbed with canned responses)
-# --------------------------------------------------------------------------
 def _llm(misinfo="true", conf="0.95", sev="9", claim="Bleach cures COVID",
          category="public_health", techniques="fabricated authority, false urgency"):
     return (f"MISINFORMATION: {misinfo}\nCONFIDENCE: {conf}\nSEVERITY: {sev}\n"
@@ -196,9 +190,7 @@ class TestDetectorRouting(unittest.TestCase):
         self.assertEqual(r.techniques, ["false urgency", "emotional appeal"])
 
 
-# --------------------------------------------------------------------------
 # 4. Spread Predictor: bounds, monotonicity, explainability
-# --------------------------------------------------------------------------
 TL3 = [{"platform": "youtube", "timestamp": "2026-09-01T00:00:00Z"},
        {"platform": "rss", "timestamp": "2026-09-02T00:00:00Z"},
        {"platform": "news", "timestamp": "2026-09-03T00:00:00Z"}]
@@ -281,9 +273,7 @@ class TestSpreadPredictor(unittest.TestCase):
         self.assertTrue(any("Ingest suspicion" in d and "contributed nothing" in d for d in r.drivers))
 
 
-# --------------------------------------------------------------------------
 # 5. Narrative Drafter: grounded or silent
-# --------------------------------------------------------------------------
 class TestNarrativeDrafter(unittest.TestCase):
     def test_TC41_no_evidence_means_no_generation(self):
         with mock.patch.object(narrative_drafter, "search_documents",
@@ -325,9 +315,7 @@ class TestNarrativeDrafter(unittest.TestCase):
         self.assertNotIn("i3", out["ids"][0])
 
 
-# --------------------------------------------------------------------------
 # 6. Semantic claim resolution
-# --------------------------------------------------------------------------
 def _collection(count, doc=None, dist=None):
     c = mock.MagicMock()
     c.count.return_value = count
@@ -369,9 +357,7 @@ class TestClaimResolution(unittest.TestCase):
         self.assertEqual((text, is_new), ("a claim", True))
 
 
-# --------------------------------------------------------------------------
 # 7. LangGraph routing: which agents actually run for which verdict
-# --------------------------------------------------------------------------
 def _detection(status, sev=9, conf=0.95, misinfo=True, claim="canonical claim"):
     return claim_detector.DetectionResult(
         claim=claim, confidence=conf, is_misinformation=misinfo, severity=sev, status=status,
@@ -456,9 +442,7 @@ class TestWorkflowRouting(unittest.TestCase):
         self.assertEqual(wf.route_after_narrative({"detection_status": "pending"}), "end")
 
 
-# --------------------------------------------------------------------------
 # 8. SHA-256 tamper-evident audit chain
-# --------------------------------------------------------------------------
 class FakeSession:
     def __init__(self, rows): self.rows = rows
     def __enter__(self): return self
@@ -683,9 +667,7 @@ class TestAuditChainWriting(unittest.TestCase):
                 self.assertEqual(nc.verify_claim_chain(CLAIM)["status"], "intact")
 
 
-# --------------------------------------------------------------------------
 # 9. PyTorch is optional: the lightweight deploy image runs without it
-# --------------------------------------------------------------------------
 import subprocess  # noqa: E402
 
 from agents import spread_predictor as sp  # noqa: E402
@@ -756,9 +738,7 @@ class TestTorchIsOptional(unittest.TestCase):
         self.assertIn("BOOTED plain", r.stdout)
 
 
-# --------------------------------------------------------------------------
 # 10. Evidence seeding runs in the background, off the startup critical path
-# --------------------------------------------------------------------------
 class TestBackgroundSeeding(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -1,17 +1,4 @@
-"""
-Origin Tracer agent.
-
-Builds a provenance sub-graph in Neo4j for each claim:
-
-    (:Claim)-[:REPORTED_BY {published_at, ingested_at}]->(:Source)
-
-then reads it back to answer "where did this claim first appear, and who
-amplified it?". The ordered outlet list is handed to Groq for a short,
-plain-language origin summary.
-
-Falls back to a simple "have we seen this claim text before?" check when a
-claim arrives with no source metadata (e.g. a manual /api/ingest submission).
-"""
+"""Origin Tracer agent — Neo4j provenance chain builder and summary generator."""
 
 import os
 from dataclasses import dataclass, field

@@ -99,7 +99,6 @@ class Sightings:
     elapsed_s: float = 0.0
 
 
-# ─── the sources ─────────────────────────────────────────────
 
 def _query_words(claim_kw: set[str], limit: int = 8) -> list[str]:
     """The most distinctive words of a claim (longest first - names and places), for search boxes."""
@@ -209,7 +208,6 @@ def newsapi_sightings(claim_kw: set[str]) -> list[dict]:
     } for a in data.get("articles", [])]
 
 
-# ─── choosing ────────────────────────────────────────────────
 
 def _matches(c: dict) -> bool:
     needed = 2 if c.get("query_size", 0) <= 4 else MIN_SHARED

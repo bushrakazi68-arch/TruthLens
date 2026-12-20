@@ -99,7 +99,6 @@ def _forwarded_attribution(msg: dict[str, Any]) -> tuple[str, str]:
     return source, author
 
 
-# ---------------------------------------------------------------- View Dispatchers
 
 def _send_claims_view(
     client: TelegramBotClient,
@@ -494,7 +493,6 @@ def _run_claim_investigation(
     )
 
 
-# ---------------------------------------------------------------- Message Handler
 
 def handle_message(client: TelegramBotClient, msg: dict[str, Any]) -> None:
     chat_id = (msg.get("chat") or {}).get("id")
@@ -1001,7 +999,6 @@ def handle_message(client: TelegramBotClient, msg: dict[str, Any]) -> None:
     )
 
 
-# ---------------------------------------------------------------- Callback Query Handler
 
 def handle_callback_query(client: TelegramBotClient, cb: dict[str, Any]) -> None:
     cb_id = str(cb.get("id") or "")

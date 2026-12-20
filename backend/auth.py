@@ -141,7 +141,6 @@ def init_auth_db() -> None:
 init_auth_db()
 
 
-# ------------------------------------------------------------------ Argon2id password hashing
 _PW_MEMORY_COST = 65536
 _PW_ITERATIONS = 2
 _PW_LANES = 4
@@ -199,7 +198,6 @@ def _verify_password(password: str, stored_hash: str) -> bool:
     return False
 
 
-# ------------------------------------------------------------------ Argon2id per-user field encryption
 def _email_blind_index(clean_email: str) -> str:
     return hmac.new(_master_secret(), f"email:{clean_email}".encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -943,7 +941,6 @@ def update_user_profile(user_id: str, updates: dict[str, Any]) -> dict[str, Any]
     return _public_user(rec["u"])
 
 
-# ------------------------------------------------------------------ Standard HS256 JWT tokens
 def create_jwt_token(user: dict[str, Any] | str, ttl_seconds: int | None = None) -> tuple[str, int]:
     """Create standard HS256 JWT token returning `(token, exp_epoch)`."""
     if isinstance(user, str):
@@ -1006,7 +1003,6 @@ def verify_session_token(token: str | None) -> str | None:
     return str(claims["sub"]) if claims else None
 
 
-# ------------------------------------------------------------------ Django-style Neo4j Admin Auth & User Actions
 def _default_admin_credentials() -> tuple[str, str]:
     username = (os.getenv("ADMIN_USERNAME") or "admin").strip() or "admin"
     password = os.getenv("ADMIN_PASSWORD") or "admin@123"

@@ -101,7 +101,6 @@ FACT_CHECK_FEEDS = {
 KIND_FACT_CHECK = "fact_check"
 
 
-# ─── keyword matching ────────────────────────────────────────
 
 # Latin runs, Devanagari (minus the danda), Telugu. `\w` would split Indic words
 # at every vowel sign, so the ranges are spelled out.
@@ -230,7 +229,6 @@ def rank_candidates(claim_kw: set[str], original_kw: set[str], candidates: list[
     return ranked
 
 
-# ─── sources ─────────────────────────────────────────────────
 
 _feed_cache: dict[str, tuple[float, list[dict]]] = {}
 _feed_lock = threading.Lock()
@@ -367,7 +365,6 @@ def factcheck_api_candidates(claim: str, original: str, language: str) -> list[d
     return out
 
 
-# ─── gathering ───────────────────────────────────────────────
 
 @dataclass
 class LiveEvidence:

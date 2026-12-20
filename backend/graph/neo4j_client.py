@@ -64,7 +64,6 @@ def reset_driver():
     return driver
 
 
-# ---------------------------------------------------------------- audit chain
 # First event on a claim links to this sentinel instead of a real predecessor.
 GENESIS_HASH = "0" * 64
 

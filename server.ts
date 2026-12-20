@@ -21,23 +21,6 @@ import {
 } from './src/types';
 import { isClaimLanguage } from './src/lib/pullLanguages';
 
-/**
- * This server is a thin ADAPTER (backend-for-frontend) in front of the real
- * FastAPI service in ./backend. Every /api/* route below forwards to FastAPI
- * and maps its flat pipeline output into the rich `IncidentClaim` shape the
- * React app renders.
- *
- * Fields the FastAPI backend genuinely produces are passed through:
- *   - claim text, detector confidence + severity + is_misinformation
- *   - origin status/confidence (Neo4j "seen before?" lookup)
- *   - risk_score + predicted_reach (PyTorch Geometric toy model)
- *   - counter-narrative text (Groq LLM over the RAG vector store)
- *   - audit trail + human-review decision (Neo4j)
- *
- * Fields the backend does NOT track are sent as zeros / empty arrays and
- * labelled as such — nothing here is invented. Start FastAPI first:
- *   cd backend && python -m uvicorn main:app --reload
- */
 const BACKEND_URL = (process.env.BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 
 const STAGE_ORDER: PipelineStage[] = [
