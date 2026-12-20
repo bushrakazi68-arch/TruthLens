@@ -1190,10 +1190,10 @@ function MisinformationContainmentApp() {
       {notificationToast && (
         <div
           key={notificationToast.message}
-          className="fixed bottom-24 right-5 z-50 pointer-events-none transition-all duration-200"
+          role="alert"
+          className="fixed bottom-24 right-5 z-50 pointer-events-none transition-opacity duration-200"
         >
           <div
-            role="alert"
             className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
               notificationToast.type === 'critical'
                 ? 'border-l-4 border-rose-500 ring-1 ring-rose-500/35'
