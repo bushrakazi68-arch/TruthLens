@@ -370,19 +370,6 @@ function MisinformationContainmentApp() {
         }
       })
       .catch(() => {});
-    // If a pull is already running (for example the page was reloaded), follow it.
-    fetch('/api/ingest/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((st: PullStatus | null) => {
-        if (st && st.state === 'running') {
-          setIsProcessing(true);
-          followPull(st.run_id).finally(() => {
-            setIsProcessing(false);
-            setPullProgress('');
-          });
-        }
-      })
-      .catch(() => {});
     // Theme class is owned by ThemeProvider (dark is its default), so it
     // must not be forced here or the light toggle can never take effect.
     return () => {
@@ -557,6 +544,18 @@ function MisinformationContainmentApp() {
     refreshClaims();
     refreshEvidence();
     void refreshAutoNext();
+    fetch('/api/ingest/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st: PullStatus | null) => {
+        if (st && st.state === 'running') {
+          setIsProcessing(true);
+          followPull(st.run_id).finally(() => {
+            setIsProcessing(false);
+            setPullProgress('');
+          });
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePage]);
 

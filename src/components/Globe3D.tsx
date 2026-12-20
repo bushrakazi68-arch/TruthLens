@@ -93,7 +93,59 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     const cx = size / 2;
     const cy = size / 2 - 14;
     const R = 168;
+    const coreR = R * 0.94;
+    const pedY = cy + R + 14;
     const st = stateRef.current;
+
+    // Pre-render static shadow, sphere core, specular highlight, and pedestal ring once.
+    const staticCanvas = document.createElement('canvas');
+    staticCanvas.width = size * dpr;
+    staticCanvas.height = size * dpr;
+    const sctx = staticCanvas.getContext('2d');
+    if (sctx) {
+      sctx.scale(dpr, dpr);
+      const shadow = sctx.createRadialGradient(cx, pedY, 6, cx, pedY, R * 1.05);
+      shadow.addColorStop(0, 'rgba(120, 52, 20, 0.30)');
+      shadow.addColorStop(0.55, 'rgba(160, 80, 40, 0.12)');
+      shadow.addColorStop(1, 'rgba(160, 80, 40, 0)');
+      sctx.save();
+      sctx.translate(cx, pedY);
+      sctx.scale(1, 0.16);
+      sctx.translate(-cx, -pedY);
+      sctx.fillStyle = shadow;
+      sctx.beginPath();
+      sctx.arc(cx, pedY, R * 1.05, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.restore();
+
+      sctx.beginPath();
+      sctx.ellipse(cx, pedY - 2, R * 0.98, 20, 0, 0, Math.PI * 2);
+      sctx.strokeStyle = 'rgba(255, 87, 11, 0.38)';
+      sctx.lineWidth = 1.2;
+      sctx.stroke();
+
+      const sphere = sctx.createRadialGradient(cx - coreR * 0.34, cy - coreR * 0.34, coreR * 0.06, cx, cy, coreR);
+      sphere.addColorStop(0, '#FFE4A3');
+      sphere.addColorStop(0.32, '#FF9E2C');
+      sphere.addColorStop(0.72, '#FF570B');
+      sphere.addColorStop(1, '#B83300');
+      sctx.beginPath();
+      sctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      sctx.fillStyle = sphere;
+      sctx.fill();
+    }
+
+    const indiaGrad = ctx.createLinearGradient(cx - 40, cy - 40, cx + 50, cy + 50);
+    indiaGrad.addColorStop(0, '#1F2937');
+    indiaGrad.addColorStop(1, '#0F1720');
+    const metalGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+    metalGrad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
+    metalGrad.addColorStop(0.5, 'rgba(203, 213, 225, 0.85)');
+    metalGrad.addColorStop(1, 'rgba(148, 163, 184, 0.82)');
+    const specGrad = ctx.createRadialGradient(cx - coreR * 0.42, cy - coreR * 0.42, 4, cx - coreR * 0.35, cy - coreR * 0.35, coreR * 0.72);
+    specGrad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    specGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.12)');
+    specGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
     const project = (latDeg: number, lonDeg: number, radiusScale = 1) => {
       const r = R * radiusScale;
@@ -188,49 +240,18 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     const draw = () => {
       ctx.clearRect(0, 0, size, size);
 
-      // Soft ground shadow under the globe (no pedestal)
-      const pedY = cy + R + 14;
-      const shadow = ctx.createRadialGradient(cx, pedY, 6, cx, pedY, R * 1.05);
-      shadow.addColorStop(0, 'rgba(120, 52, 20, 0.30)');
-      shadow.addColorStop(0.55, 'rgba(160, 80, 40, 0.12)');
-      shadow.addColorStop(1, 'rgba(160, 80, 40, 0)');
-      ctx.save();
-      ctx.translate(cx, pedY);
-      ctx.scale(1, 0.16);
-      ctx.translate(-cx, -pedY);
-      ctx.fillStyle = shadow;
-      ctx.beginPath();
-      ctx.arc(cx, pedY, R * 1.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.ellipse(cx, pedY - 2, R * 0.98, 20, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 87, 11, 0.38)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
       drawOrbitalRing(false);
+      ctx.drawImage(staticCanvas, 0, 0, size, size);
 
-      // Amber-orange core sphere
-      const coreR = R * 0.94;
-      const sphere = ctx.createRadialGradient(cx - coreR * 0.34, cy - coreR * 0.34, coreR * 0.06, cx, cy, coreR);
-      sphere.addColorStop(0, '#FFE4A3');
-      sphere.addColorStop(0.32, '#FF9E2C');
-      sphere.addColorStop(0.72, '#FF570B');
-      sphere.addColorStop(1, '#B83300');
-
+      // Clipped sphere interior (back wireframe + specular crescent)
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-      ctx.fillStyle = sphere;
-      ctx.fill();
       ctx.clip();
 
-      // Back-hemisphere wireframe seen through the core
-      ctx.strokeStyle = 'rgba(120, 42, 8, 0.24)';
-      ctx.lineWidth = 1.1;
-      strokeGrid(false, 20, 20, 6, 6);
+      ctx.strokeStyle = 'rgba(120, 42, 8, 0.22)';
+      ctx.lineWidth = 1.0;
+      strokeGrid(false, 30, 30, 12, 12);
 
       CONTINENTS.forEach((c) => {
         const pts = c.pts.map((pt) => project(pt[0], pt[1], 0.96));
@@ -242,52 +263,36 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
         ctx.fill();
       });
 
-      // Specular crescent
-      const spec = ctx.createRadialGradient(cx - coreR * 0.42, cy - coreR * 0.42, 4, cx - coreR * 0.35, cy - coreR * 0.35, coreR * 0.72);
-      spec.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-      spec.addColorStop(0.5, 'rgba(255, 255, 255, 0.12)');
-      spec.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = spec;
+      ctx.fillStyle = specGrad;
       ctx.fillRect(cx - coreR, cy - coreR, coreR * 2, coreR * 2);
       ctx.restore();
 
-      // Front-hemisphere metallic continents
+      // Single clip pass for all front-hemisphere metallic continents
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.clip();
       CONTINENTS.forEach((c) => {
         const pts = c.pts.map((pt) => project(pt[0], pt[1], 0.985));
         if (pts.filter((p) => p.z > 0).length < 2) return;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, R, 0, Math.PI * 2);
-        ctx.clip();
-
         ctx.beginPath();
         pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
         ctx.closePath();
-
         if (c.highlight) {
-          const india = ctx.createLinearGradient(cx - 40, cy - 40, cx + 50, cy + 50);
-          india.addColorStop(0, '#1F2937');
-          india.addColorStop(1, '#0F1720');
-          ctx.fillStyle = india;
+          ctx.fillStyle = indiaGrad;
           ctx.strokeStyle = '#FFFFFF';
           ctx.lineWidth = 1.8;
         } else {
-          const metal = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-          metal.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
-          metal.addColorStop(0.5, 'rgba(203, 213, 225, 0.85)');
-          metal.addColorStop(1, 'rgba(148, 163, 184, 0.82)');
-          ctx.fillStyle = metal;
+          ctx.fillStyle = metalGrad;
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.lineWidth = 1.1;
         }
         ctx.fill();
         ctx.stroke();
-        ctx.restore();
       });
+      ctx.restore();
 
-      // Front-hemisphere silver cage + rim
-      strokeGrid(true, 20, 20, 5, 5);
+      strokeGrid(true, 30, 30, 10, 10);
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
@@ -359,7 +364,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     let frameId = 0;
     let lastDraw = 0;
     let inView = true;
-    const minFrameMs = isNarrow ? 48 : 33; // ~20fps mobile, ~30fps desktop cuts TBT sharply
+    let running = false;
+    const minFrameMs = isNarrow ? 80 : 50;
 
     const io =
       typeof IntersectionObserver !== 'undefined'
@@ -375,8 +381,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     draw();
     let startTimer = 0;
     const tick = (now: number) => {
-      if (!inView) {
-        if (!prefersReduced) frameId = requestAnimationFrame(tick);
+      if (!inView || document.hidden) {
+        if (!prefersReduced && running) frameId = requestAnimationFrame(tick);
         return;
       }
       if (st.dragging || now - lastDraw >= minFrameMs) {
@@ -387,15 +393,22 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
         }
         draw();
       }
-      if (!prefersReduced) frameId = requestAnimationFrame(tick);
+      if (!prefersReduced && running) frameId = requestAnimationFrame(tick);
     };
+    const startLoop = () => {
+      if (running || prefersReduced) return;
+      running = true;
+      frameId = requestAnimationFrame(tick);
+    };
+    const onFirstInteract = () => startLoop();
+    canvas.addEventListener('pointerdown', onFirstInteract, { once: true });
     if (!prefersReduced) {
-      startTimer = window.setTimeout(() => {
-        frameId = requestAnimationFrame(tick);
-      }, 350);
+      startTimer = window.setTimeout(startLoop, isNarrow ? 3000 : 2200);
     }
     return () => {
+      running = false;
       window.clearTimeout(startTimer);
+      canvas.removeEventListener('pointerdown', onFirstInteract);
       cancelAnimationFrame(frameId);
       io?.disconnect();
     };
