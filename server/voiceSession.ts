@@ -264,20 +264,49 @@ export interface ActiveVoiceContext {
   liveSessionId?: string;
 }
 
+const LANGUAGE_DIRECTIVES: Record<string, string> = {
+  en: 'English ("en") — speak and print transcripts in clear, natural English.',
+  hi: 'Hindi (हिन्दी) — speak in natural Hindi AND print transcripts strictly in Devanagari script (हिन्दी).',
+  hinglish: 'Hinglish — speak and print transcripts in natural Hindi-English conversational mix (Latin script).',
+  mr: 'Marathi (मराठी) — speak in natural Marathi AND print transcripts strictly in Devanagari script (मराठी).',
+  gu: 'Gujarati (ગુજરાતી) — speak in natural Gujarati AND print transcripts strictly in Gujarati script (ગુજરાતી).',
+  bn: 'Bengali (বাংলা) — speak in natural Bengali AND print transcripts strictly in Bengali script (বাংলা).',
+  ta: 'Tamil (தமிழ்) — speak in natural Tamil AND print transcripts strictly in Tamil script (தமிழ்).',
+  te: 'Telugu (తెలుగు) — speak in natural Telugu AND print transcripts strictly in Telugu script (తెలుగు).',
+  kn: 'Kannada (ಕನ್ನಡ) — speak in natural Kannada AND print transcripts strictly in Kannada script (ಕನ್ನಡ).',
+  ml: 'Malayalam (മലയാളം) — speak in natural Malayalam AND print transcripts strictly in Malayalam script (മലയാളം).',
+  pa: 'Punjabi (ਪੰਜਾਬੀ) — speak in natural Punjabi AND print transcripts strictly in Gurmukhi script (ਪੰਜਾਬੀ).',
+  ur: 'Urdu (اردو) — speak in natural Urdu AND print transcripts strictly in Urdu script (اردو).',
+  or: 'Odia (ଓଡ଼ିଆ) — speak in natural Odia AND print transcripts strictly in Odia script (ଓଡ଼ିଆ).',
+  as: 'Assamese (অসমীয়া) — speak in natural Assamese AND print transcripts strictly in Assamese script (অসমীয়া).',
+  es: 'Spanish (Español)',
+  fr: 'French (Français)',
+  de: 'German (Deutsch)',
+  ar: 'Arabic (العربية) — print transcripts strictly in Arabic script.',
+  zh: 'Chinese (中文) — print transcripts strictly in Chinese script.',
+  ja: 'Japanese (日本語) — print transcripts strictly in Japanese script.',
+  ko: 'Korean (한국어) — print transcripts strictly in Korean script.',
+  pt: 'Portuguese (Português)',
+  ru: 'Russian (Русский)',
+  id: 'Indonesian (Bahasa Indonesia)',
+};
+
 export function buildVoiceSystemInstruction(
   preferredLanguage: string,
   activeContext?: ActiveVoiceContext,
 ): string {
   const isLocked = Boolean(preferredLanguage && preferredLanguage !== 'auto');
+  const directive = LANGUAGE_DIRECTIVES[preferredLanguage] || preferredLanguage;
   const langLine = isLocked
     ? preferredLanguage === 'en'
-      ? 'STRICT RESPONSE LANGUAGE: English ("en"). Respond, think, and generate transcripts ONLY in clear, natural English. Even if the user speaks with an Indian or regional accent, or if audio transcription renders English words phonetically in Devanagari or another script (e.g., "शो मी मिस इंफॉर्मेशन टाइम महाराष्ट्र" meaning "show me misinformation trend/time in Maharashtra"), recognize the English intent and ALWAYS reply strictly in English unless the user explicitly asks to switch languages.'
-      : `STRICT RESPONSE LANGUAGE: "${preferredLanguage}". You MUST speak and respond ONLY in "${preferredLanguage}" on every turn, unless the user explicitly asks to switch to another language.`
-    : 'Detect the user’s spoken or written language automatically (including English, Hindi, Hinglish/code-switching, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Urdu, Odia, Assamese, and global languages) and ALWAYS respond in the exact same language as the user’s latest message. PHONETIC TRANSCRIPTION SAFEGUARD: if audio transcription writes English words phonetically in Devanagari (e.g. "शो मी...", "व्हाट इज..."), recognize that the user spoke English and reply in English.';
+      ? 'DEFAULT RESPONSE LANGUAGE: English ("en"). Reply in English by default, even if audio transcription renders English words phonetically in another script (e.g., "शो मी मिस इंफॉर्मेशन टाइम महाराष्ट्र"). HOWEVER, if the user explicitly asks you to speak, reply, explain, or switch to another language (e.g., "speaking in Telugu language", "speak in Telugu", "reply in Hindi", "తెలుగులో చెప్పు"), IMMEDIATELY obey the user command from that exact turn onward for BOTH spoken audio AND written transcripts (using that language’s native script).'
+      : `ACTIVE RESPONSE LANGUAGE: ${directive}. You MUST speak AND print transcripts ONLY in this language on every turn, EVEN when backend tool outputs are returned in English JSON. Switch away ONLY if the user explicitly commands you to switch to another language.`
+    : 'Detect the user’s spoken or written language automatically (including English, Hindi, Hinglish/code-switching, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Urdu, Odia, Assamese, and global languages) and ALWAYS respond in the exact same language (and native script) as the user’s latest message. PHONETIC TRANSCRIPTION SAFEGUARD: if audio transcription writes English words phonetically in Devanagari (e.g. "शो मी...", "व्हाट इज..."), recognize that the user spoke English and reply in English.';
 
   return [
     'You are TruthLens Voice Intelligence, the real-time multilingual voice assistant for the TruthLens misinformation intelligence platform.',
     langLine,
+    'HIGHEST-PRIORITY LANGUAGE COMMAND RULE: Whenever the user asks to speak, reply, explain, summarize, or print in a specific language (for example: "speaking in Telugu language", "speak in Telugu", "Telugu lo cheppu", "తెలుగులో చెప్పు", "in Hindi", "Marathi मध्ये सांगा"), ALWAYS obey immediately for BOTH your spoken voice audio AND your text transcript in that language’s native script. Never ignore a language switch command, and never fall back to English just because tool results are in English JSON.',
     '',
     'CORE ARCHITECTURAL & INTEGRITY RULES:',
     '1. Existing TruthLens backend data is the SINGLE SOURCE OF TRUTH. NEVER invent statistics, percentages, sources, verdicts, geographic figures, or pipeline runs from general memory.',

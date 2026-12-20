@@ -1,6 +1,11 @@
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai';
 import { VoiceAudioEngine } from './audioEngine';
-import { detectLanguageFromText } from './languages';
+import {
+  detectLanguageFromText,
+  detectRequestedLanguageCommand,
+  getVoiceLanguageDirective,
+  saveVoiceLanguage,
+} from './languages';
 import type { MediaVerificationResponse } from '../uploadVerifier';
 import { getActiveVoiceInvestigationContext } from '../liveInvestigation';
 
@@ -373,11 +378,37 @@ export class VoiceSessionManager {
     if (sc.inputTranscription?.text) {
       this.appendOrUpdateTranscript('user', sc.inputTranscription.text, Boolean(sc.inputTranscription.finished));
       const latestUser = [...this.snapshot.transcript].reverse().find((t) => t.role === 'user');
-      const det = detectLanguageFromText(latestUser?.text || sc.inputTranscription.text);
+      const fullUserText = latestUser?.text || sc.inputTranscription.text;
+      const requestedLang = detectRequestedLanguageCommand(fullUserText);
       const patch: Partial<VoiceSessionSnapshot> = {};
-      if (det && this.snapshot.language === 'auto') {
-        patch.detectedLanguage = det;
+
+      if (requestedLang && requestedLang !== this.snapshot.language) {
+        saveVoiceLanguage(requestedLang);
+        patch.language = requestedLang;
+        patch.detectedLanguage = requestedLang;
+        if (this.session && this.snapshot.connected) {
+          try {
+            const directive = getVoiceLanguageDirective(requestedLang);
+            this.session.sendClientContent({
+              turns: [{
+                role: 'user',
+                parts: [{
+                  text: `MANDATORY LANGUAGE SWITCH: From this exact turn onward, respond ONLY in ${directive}. Do NOT speak or write in English.`,
+                }],
+              }],
+              turnComplete: false,
+            });
+          } catch {
+            // ignore if socket is transitioning
+          }
+        }
+      } else {
+        const det = detectLanguageFromText(fullUserText);
+        if (det && this.snapshot.language === 'auto') {
+          patch.detectedLanguage = det;
+        }
       }
+
       if (this.snapshot.state === 'LISTENING' || this.snapshot.state === 'WAITING_FOR_FOLLOWUP') {
         patch.state = 'PROCESSING_REQUEST';
       }
@@ -472,10 +503,18 @@ export class VoiceSessionManager {
             evidenceHistory: [evidence, ...this.snapshot.evidenceHistory].slice(0, 8),
             detailedModeRequested: autoExpandDetails ? true : this.snapshot.detailedModeRequested,
           });
+          const activeLang = this.snapshot.language;
+          const responsePayload: Record<string, any> =
+            activeLang && activeLang !== 'en' && activeLang !== 'auto'
+              ? {
+                  result: body.result,
+                  _response_language: `CRITICAL: Deliver your spoken audio AND transcript strictly in ${getVoiceLanguageDirective(activeLang)}.`,
+                }
+              : { result: body.result };
           responses.push({
             id,
             name,
-            response: { result: body.result },
+            response: responsePayload,
           });
         }
       } catch (err: any) {
@@ -505,16 +544,28 @@ export class VoiceSessionManager {
 
     this.audio.stopPlayback();
     this.appendOrUpdateTranscript('user', clean, true);
+    const requestedLang = detectRequestedLanguageCommand(clean);
     const det = detectLanguageFromText(clean);
+    const nextLang = requestedLang || this.snapshot.language;
+    if (requestedLang && requestedLang !== this.snapshot.language) {
+      saveVoiceLanguage(requestedLang);
+    }
+
     const wantsDetail = /\b(detail|details|methodology|method|explain|how did you|breakdown|विस्तार|बोलून|सांगा|తెలుప|వివరంగా)\b/i.test(clean);
     this.emit({
       state: 'PROCESSING_REQUEST',
-      detectedLanguage: this.snapshot.language === 'auto' && det ? det : this.snapshot.detectedLanguage,
+      language: nextLang,
+      detectedLanguage: requestedLang || (this.snapshot.language === 'auto' && det ? det : this.snapshot.detectedLanguage),
       detailedModeRequested: wantsDetail ? true : this.snapshot.detailedModeRequested,
     });
 
+    const outgoingText =
+      nextLang && nextLang !== 'en' && nextLang !== 'auto'
+        ? `${clean}\n\n[SYSTEM REMINDER: Obey immediately — reply strictly in ${getVoiceLanguageDirective(nextLang)}.]`
+        : clean;
+
     this.session.sendClientContent({
-      turns: [{ role: 'user', parts: [{ text: clean }] }],
+      turns: [{ role: 'user', parts: [{ text: outgoingText }] }],
       turnComplete: true,
     });
   }
@@ -596,12 +647,13 @@ export class VoiceSessionManager {
   }
 
   public setLanguage(code: string): void {
+    saveVoiceLanguage(code);
     this.emit({ language: code, detectedLanguage: code === 'auto' ? this.snapshot.detectedLanguage : code });
     if (this.session && this.snapshot.connected) {
       const instruction =
         code === 'auto'
-          ? 'Switch to automatic language detection and match whichever language I genuinely speak next (treat English spoken with any accent as English).'
-          : `STRICT LANGUAGE SWITCH: From this moment onward, respond ONLY in "${code}" for all spoken audio and transcripts unless I explicitly ask to switch again.`;
+          ? 'Switch to automatic language detection and match whichever language (and native script) I genuinely speak next (treat English spoken with any accent as English).'
+          : `MANDATORY LANGUAGE SWITCH: From this exact moment onward, speak AND print all transcripts ONLY in ${getVoiceLanguageDirective(code)}. Do NOT fall back to English even when tool results are in English JSON.`;
       this.session.sendClientContent({
         turns: [{ role: 'user', parts: [{ text: instruction }] }],
         turnComplete: true,
@@ -640,6 +692,41 @@ export class VoiceSessionManager {
     if (this.snapshot.connected) {
       this.emit({ state: 'LISTENING', outputLevel: 0 });
     }
+  }
+
+  public resetConversation(): void {
+    this.audio.stopPlayback();
+    this.speakingTurnOpen = false;
+    this.emit({
+      transcript: [],
+      latestEvidence: null,
+      evidenceHistory: [],
+      detailedModeRequested: false,
+      activeToolName: null,
+      outputLevel: 0,
+      state: this.snapshot.connected
+        ? this.snapshot.paused
+          ? 'WAITING_FOR_FOLLOWUP'
+          : 'LISTENING'
+        : this.snapshot.state,
+    });
+  }
+
+  public loadConversation(
+    transcript: VoiceTranscriptEntry[],
+    latestEvidence: VoiceAnalyticsEvidence | null = null,
+    evidenceHistory: VoiceAnalyticsEvidence[] = [],
+  ): void {
+    this.audio.stopPlayback();
+    this.speakingTurnOpen = false;
+    this.emit({
+      transcript: transcript.slice(-80),
+      latestEvidence,
+      evidenceHistory: evidenceHistory.slice(0, 8),
+      detailedModeRequested: Boolean(latestEvidence),
+      activeToolName: null,
+      outputLevel: 0,
+    });
   }
 
   public async endSession(): Promise<void> {

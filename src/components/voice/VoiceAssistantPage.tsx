@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, RefreshCw, UploadCloud, Wifi, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, PanelLeft, RefreshCw, UploadCloud, Wifi, WifiOff, X } from 'lucide-react';
 import { TruthLensEyeMark } from '../GlassIcons3D';
 import {
   VoiceSessionManager,
@@ -18,6 +18,14 @@ import { VoiceConclusionCard } from './VoiceConclusionCard';
 import { DetailedAnalyticsPanel } from './DetailedAnalyticsPanel';
 import { VoiceControls } from './VoiceControls';
 import { MediaUploadVerifier } from '../MediaUploadVerifier';
+import {
+  VoiceHistorySidebar,
+  deriveChatTitle,
+  loadSavedVoiceChats,
+  parseSharedChatFromUrl,
+  persistVoiceChats,
+  type SavedVoiceChat,
+} from './VoiceHistorySidebar';
 
 interface VoiceAssistantPageProps {
   onExit: () => void;
@@ -33,11 +41,96 @@ export const VoiceAssistantPage: React.FC<VoiceAssistantPageProps> = ({ onExit }
   const [selectedLang, setSelectedLang] = useState<string>(() => loadSavedVoiceLanguage());
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [chats, setChats] = useState<SavedVoiceChat[]>(() => loadSavedVoiceChats());
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  const skipNextSaveRef = useRef(false);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  useEffect(() => {
+    persistVoiceChats(chats);
+  }, [chats]);
+
+  // Import shared voice chat if present in URL
+  useEffect(() => {
+    const shared = parseSharedChatFromUrl();
+    if (!shared) return;
+    skipNextSaveRef.current = true;
+    setChats((prev) => [shared, ...prev]);
+    setActiveChatId(shared.id);
+    setSelectedLang(shared.language);
+    managerRef.current?.loadConversation(shared.transcript, shared.latestEvidence, shared.evidenceHistory);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('voice_chat');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API errors
+    }
+  }, []);
+
+  // Auto-save active conversation whenever transcript or evidence changes
+  useEffect(() => {
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    if (snap.transcript.length === 0) return;
+
+    const now = new Date().toISOString();
+    const currentId = activeChatIdRef.current;
+
+    if (!currentId) {
+      const newId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      activeChatIdRef.current = newId;
+      setActiveChatId(newId);
+      const entry: SavedVoiceChat = {
+        id: newId,
+        title: deriveChatTitle(snap.transcript),
+        createdAt: now,
+        updatedAt: now,
+        pinned: false,
+        language: selectedLang,
+        transcript: snap.transcript,
+        latestEvidence: snap.latestEvidence,
+        evidenceHistory: snap.evidenceHistory,
+      };
+      setChats((prev) => [entry, ...prev]);
+      return;
+    }
+
+    setChats((prev) => {
+      const idx = prev.findIndex((c) => c.id === currentId);
+      if (idx === -1) return prev;
+      const existing = prev[idx];
+      const next: SavedVoiceChat = {
+        ...existing,
+        title: deriveChatTitle(snap.transcript),
+        updatedAt: now,
+        language: selectedLang,
+        transcript: snap.transcript,
+        latestEvidence: snap.latestEvidence,
+        evidenceHistory: snap.evidenceHistory,
+      };
+      const copy = [...prev];
+      copy[idx] = next;
+      return copy;
+    });
+  }, [snap.transcript, snap.latestEvidence, snap.evidenceHistory, selectedLang]);
 
   useEffect(() => {
     const manager = managerRef.current!;
     const unsub = manager.subscribe((next) => {
       setSnap(next);
+      if (next.language) {
+        setSelectedLang((prev) => (prev === next.language ? prev : next.language));
+      }
       if (next.detailedModeRequested) {
         setDetailsExpanded(true);
       }
@@ -74,19 +167,77 @@ export const VoiceAssistantPage: React.FC<VoiceAssistantPageProps> = ({ onExit }
     void managerRef.current?.endSession().then(() => managerRef.current?.start(selectedLang));
   };
 
+  const handleNewChat = () => {
+    skipNextSaveRef.current = true;
+    activeChatIdRef.current = null;
+    setActiveChatId(null);
+    setDetailsExpanded(false);
+    managerRef.current?.resetConversation();
+    if (window.innerWidth < 1024) setSidebarOpen(false);
+  };
+
+  const handleSelectChat = (chat: SavedVoiceChat) => {
+    skipNextSaveRef.current = true;
+    activeChatIdRef.current = chat.id;
+    setActiveChatId(chat.id);
+    setDetailsExpanded(Boolean(chat.latestEvidence));
+    managerRef.current?.loadConversation(
+      chat.transcript,
+      chat.latestEvidence,
+      chat.evidenceHistory || [],
+    );
+    if (window.innerWidth < 1024) setSidebarOpen(false);
+  };
+
+  const handleTogglePin = (chatId: string) => {
+    setChats((prev) =>
+      prev.map((c) => (c.id === chatId ? { ...c, pinned: !c.pinned } : c)),
+    );
+  };
+
+  const handleDeleteChat = (chatId: string) => {
+    setChats((prev) => prev.filter((c) => c.id !== chatId));
+    if (activeChatIdRef.current === chatId) {
+      handleNewChat();
+    }
+  };
+
   const indiaLanguages = VOICE_LANGUAGES.filter((l) => l.group === 'india');
   const globalLanguages = VOICE_LANGUAGES.filter((l) => l.group === 'global');
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[var(--page-bg)] text-[var(--page-fg)] overflow-y-auto"
+      className="fixed inset-0 z-50 flex bg-[var(--page-bg)] text-[var(--page-fg)] overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="TruthLens Voice Intelligence Assistant"
     >
-      {/* Top Bar: Exit (top-left), Branding, Language, Connection */}
+      <VoiceHistorySidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        chats={chats}
+        activeChatId={activeChatId}
+        onNewChat={handleNewChat}
+        onSelectChat={handleSelectChat}
+        onTogglePin={handleTogglePin}
+        onDeleteChat={handleDeleteChat}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col overflow-y-auto">
+      {/* Top Bar: Sidebar Toggle, Exit, Branding, Language, Connection */}
       <header className="sticky top-0 z-20 shrink-0 h-[66px] px-4 sm:px-7 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-md flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {!sidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Show chat history sidebar"
+              title="Show chat history"
+              className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--page-fg)] cursor-pointer transition-colors"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExit}
@@ -278,6 +429,7 @@ export const VoiceAssistantPage: React.FC<VoiceAssistantPageProps> = ({ onExit }
           />
         </footer>
       </main>
+      </div>
     </div>
   );
 };

@@ -73,6 +73,132 @@ export function getVoiceLanguageLabel(code: string): string {
   return item.label === item.native ? item.label : `${item.label} (${item.native})`;
 }
 
+const NATIVE_SCRIPT_HINTS: Record<string, string> = {
+  hi: 'Devanagari script (हिन्दी)',
+  mr: 'Devanagari script (मराठी)',
+  gu: 'Gujarati script (ગુજરાતી)',
+  bn: 'Bengali script (বাংলা)',
+  ta: 'Tamil script (தமிழ்)',
+  te: 'Telugu script (తెలుగు)',
+  kn: 'Kannada script (ಕನ್ನಡ)',
+  ml: 'Malayalam script (മലയാളം)',
+  pa: 'Gurmukhi script (ਪੰਜਾਬੀ)',
+  ur: 'Urdu script (اردو)',
+  or: 'Odia script (ଓଡ଼ିଆ)',
+  as: 'Assamese script (অসমীয়া)',
+  ar: 'Arabic script (العربية)',
+  zh: 'Chinese script (中文)',
+  ja: 'Japanese script (日本語)',
+  ko: 'Korean script (한국어)',
+  ru: 'Cyrillic script (Русский)',
+};
+
+export function getVoiceLanguageDirective(code: string): string {
+  const item = VOICE_LANGUAGE_MAP[code];
+  if (!item || code === 'auto') return 'auto-detect (match the user’s language)';
+  if (code === 'hinglish') {
+    return 'Hinglish (natural Hindi-English conversational mix in Latin script)';
+  }
+  const scriptHint = NATIVE_SCRIPT_HINTS[code];
+  const base = item.label === item.native ? item.label : `${item.label} (${item.native})`;
+  return scriptHint
+    ? `${base} — speak in natural ${item.label} AND print transcripts strictly in ${scriptHint}`
+    : `${base} — speak and print transcripts strictly in ${item.label}`;
+}
+
+const LANGUAGE_ALIAS_MAP: Record<string, string> = {
+  english: 'en',
+  hindi: 'hi',
+  hinglish: 'hinglish',
+  marathi: 'mr',
+  gujarati: 'gu',
+  gujrati: 'gu',
+  bengali: 'bn',
+  bangla: 'bn',
+  tamil: 'ta',
+  telugu: 'te',
+  telgu: 'te',
+  telagu: 'te',
+  kannada: 'kn',
+  kanada: 'kn',
+  malayalam: 'ml',
+  punjabi: 'pa',
+  urdu: 'ur',
+  odia: 'or',
+  oriya: 'or',
+  assamese: 'as',
+  spanish: 'es',
+  french: 'fr',
+  german: 'de',
+  arabic: 'ar',
+  chinese: 'zh',
+  mandarin: 'zh',
+  japanese: 'ja',
+  korean: 'ko',
+  portuguese: 'pt',
+  russian: 'ru',
+  indonesian: 'id',
+};
+
+const NATIVE_COMMAND_PATTERNS: Array<[RegExp, string]> = [
+  [/తెలుగులో|తెలుగు\s*భాష|telugu\s*(?:lo|me|mein)/i, 'te'],
+  [/हिन्दी\s*में|हिंदी\s*में|hindi\s*(?:me|mein)/i, 'hi'],
+  [/मराठीत|मराठी\s*मध्ये|marathi\s*(?:madhe|me|mein)/i, 'mr'],
+  [/தமிழில்|tamil\s*(?:la|lo|me)/i, 'ta'],
+  [/ಕನ್ನಡದಲ್ಲಿ|kannada\s*(?:dalli|me)/i, 'kn'],
+  [/മലയാളത്തിൽ|malayalam\s*(?:til|me)/i, 'ml'],
+  [/বাংলায়|bengali\s*(?:te|me)/i, 'bn'],
+  [/ગુજરાતીમાં|gujarati\s*(?:ma|me)/i, 'gu'],
+  [/ਪੰਜਾਬੀ\s*ਵਿੱਚ|punjabi\s*(?:vich|me)/i, 'pa'],
+  [/اردو\s*میں|urdu\s*(?:me|mein)/i, 'ur'],
+  [/ଓଡ଼ିଆରେ/i, 'or'],
+  [/অসমীয়াত/i, 'as'],
+];
+
+const LANG_NAME_PATTERN = Object.keys(LANGUAGE_ALIAS_MAP).join('|');
+const EXPLICIT_SWITCH_RE = new RegExp(
+  `\\b(?:speak|speaking|talk|talking|reply|respond|answer|explain|say|tell|summarize|translate|switch|change|use|output|print|write|type|read)\\b[^.!?\\n]{0,40}\\b(?:in|to|into)\\s+(${LANG_NAME_PATTERN})\\b`,
+  'i',
+);
+const SHORT_IN_LANG_RE = new RegExp(
+  `^\\s*(?:please\\s+)?(?:in\\s+)?(${LANG_NAME_PATTERN})(?:\\s+(?:language|please|plz|only))?\\s*[.!?]*$`,
+  'i',
+);
+const LANG_KEYWORD_RE = new RegExp(
+  `\\b(${LANG_NAME_PATTERN})\\s+language\\b`,
+  'i',
+);
+
+/**
+ * Detects an explicit user command to switch/respond in a specific language
+ * (e.g., "speaking in Telugu language.", "reply in Hindi", "తెలుగులో చెప్పు").
+ */
+export function detectRequestedLanguageCommand(text: string): string | null {
+  const s = (text || '').trim();
+  if (!s) return null;
+
+  for (const [re, code] of NATIVE_COMMAND_PATTERNS) {
+    if (re.test(s)) return code;
+  }
+
+  const m1 = s.match(EXPLICIT_SWITCH_RE);
+  if (m1?.[1]) {
+    return LANGUAGE_ALIAS_MAP[m1[1].toLowerCase()] || null;
+  }
+
+  const m2 = s.match(LANG_KEYWORD_RE);
+  if (m2?.[1]) {
+    return LANGUAGE_ALIAS_MAP[m2[1].toLowerCase()] || null;
+  }
+
+  const m3 = s.match(SHORT_IN_LANG_RE);
+  if (m3?.[1]) {
+    return LANGUAGE_ALIAS_MAP[m3[1].toLowerCase()] || null;
+  }
+
+  return null;
+}
+
 const HINGLISH_MARKERS =
   /\b(kya|hai|hain|nahi|nhi|batao|bataiye|kaise|kaisa|kaisi|samjhao|afwah|afwaah|sach|jhooth|jhoot|bharat|mein|aur|kyunki|kaun|kitna|kitne|abhi|chal|raha|rahi|rahe|dekho|bol|bolo|karo|karein|karen|matlab|theek|thik|hoga|hogi|honge|kuch|zyada|jyada|bahut|zaroori)\b/i;
 
