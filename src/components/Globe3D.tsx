@@ -83,7 +83,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     if (!ctx) return;
 
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isNarrow = window.innerWidth < 768;
+    const dpr = isNarrow ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     const size = 460;
     canvas.width = size * dpr;
     canvas.height = size * dpr;
@@ -356,16 +357,48 @@ export const Globe3D: React.FC<Globe3DProps> = ({ revolving = true }) => {
     };
 
     let frameId = 0;
-    const tick = () => {
-      if (!st.dragging && revolvingRef.current && !prefersReduced) {
-        st.lonOffset -= 0.0042;
-        st.pulse = (st.pulse + 0.008) % 1;
+    let lastDraw = 0;
+    let inView = true;
+    const minFrameMs = isNarrow ? 48 : 33; // ~20fps mobile, ~30fps desktop cuts TBT sharply
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = entries.some((e) => e.isIntersecting);
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(canvas);
+
+    draw();
+    let startTimer = 0;
+    const tick = (now: number) => {
+      if (!inView) {
+        if (!prefersReduced) frameId = requestAnimationFrame(tick);
+        return;
       }
-      draw();
+      if (st.dragging || now - lastDraw >= minFrameMs) {
+        lastDraw = now;
+        if (!st.dragging && revolvingRef.current && !prefersReduced) {
+          st.lonOffset -= isNarrow ? 0.012 : 0.008;
+          st.pulse = (st.pulse + (isNarrow ? 0.02 : 0.015)) % 1;
+        }
+        draw();
+      }
       if (!prefersReduced) frameId = requestAnimationFrame(tick);
     };
-    tick();
-    return () => cancelAnimationFrame(frameId);
+    if (!prefersReduced) {
+      startTimer = window.setTimeout(() => {
+        frameId = requestAnimationFrame(tick);
+      }, 350);
+    }
+    return () => {
+      window.clearTimeout(startTimer);
+      cancelAnimationFrame(frameId);
+      io?.disconnect();
+    };
   }, []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
