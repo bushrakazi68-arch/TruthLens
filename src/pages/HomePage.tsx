@@ -19,6 +19,7 @@ import { useLanguage } from '../context/LanguageContext';
 
 interface HomePageProps {
   setPage: (page: MainAppPage) => void;
+  onExplorePlatform?: () => void;
   onOpenIngestModal?: () => void;
   backendOnline?: boolean;
   claimsCount?: number;
@@ -28,6 +29,7 @@ interface HomePageProps {
 
 export const HomePage: React.FC<HomePageProps> = ({
   setPage,
+  onExplorePlatform,
   currentUser = null,
 }) => {
   const { tr } = useLanguage();
@@ -267,7 +269,13 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
                 <button
                   type="button"
-                  onClick={() => setPage('dashboard')}
+                  onClick={() => {
+                    if (onExplorePlatform) {
+                      onExplorePlatform();
+                    } else {
+                      setPage(currentUser ? 'dashboard' : 'auth');
+                    }
+                  }}
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] px-7 py-3.5 text-[14px] font-medium transition-all cursor-pointer w-full sm:w-auto"
                 >
                   <span>{tr('Explore the platform')}</span>
