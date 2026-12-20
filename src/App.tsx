@@ -76,7 +76,12 @@ import {
   canEditFeature,
   hasFeatureAccess,
 } from './types';
-import { CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from 'lucide-react';
+import {
+  seedSeenAlertKeys,
+  triggerAlertCue,
+} from './lib/alertCue';
+import { severityOf } from './lib/ui';
 const GlobalVoiceAssistant = lazy(() =>
   import('./components/voice/GlobalVoiceAssistant').then((m) => ({
     default: m.GlobalVoiceAssistant,
@@ -226,8 +231,13 @@ function MisinformationContainmentApp() {
   const [pullProgress, setPullProgress] = useState('');
   const [isSimulating, setIsSimulating] = useState(false);
   const [isDispatching, setIsDispatching] = useState(false);
-  const [notificationToast, setNotificationToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
+  const [notificationToast, setNotificationToast] = useState<{
+    message: string;
+    type: 'critical' | 'warning' | 'success' | 'info';
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const claimsInitializedRef = useRef(false);
+  const knownClaimIdsRef = useRef<Set<string>>(new Set());
 
   // No mock fallback: if the backend is unreachable we say so instead of
   // silently rendering demo incidents that look real.
@@ -239,6 +249,38 @@ function MisinformationContainmentApp() {
       })
       .then((data) => {
         const claims: IncidentClaim[] = Array.isArray(data.claims) ? data.claims : [];
+        if (!claimsInitializedRef.current) {
+          claimsInitializedRef.current = true;
+          claims.forEach((c) => knownClaimIdsRef.current.add(c.id));
+          seedSeenAlertKeys(claims.map((c) => `claim:${c.id}`));
+        } else {
+          const freshUrgent = claims.filter((c) => {
+            if (knownClaimIdsRef.current.has(c.id)) return false;
+            const sev = severityOf(c);
+            return sev === 'critical' || sev === 'high';
+          });
+          claims.forEach((c) => knownClaimIdsRef.current.add(c.id));
+          if (freshUrgent.length > 0) {
+            const top = freshUrgent.find((c) => severityOf(c) === 'critical') || freshUrgent[0];
+            const topSev = severityOf(top);
+            triggerAlertCue(
+              {
+                dedupKey: `claim:${top.id}`,
+                level: topSev,
+                cueKind: topSev === 'critical' ? 'critical_claim' : 'high_claim',
+                lang: top.ingestion?.language || 'en',
+              },
+              currentUserRef.current,
+            );
+            showToast(
+              freshUrgent.length === 1
+                ? `${topSev.toUpperCase()} claim flagged: ${top.title}`
+                : `${freshUrgent.length} urgent claims flagged for review`,
+              topSev === 'critical' ? 'critical' : 'warning',
+              4500,
+            );
+          }
+        }
         setIncidents(claims);
         setBackendOnline(true);
         setCurrentIncidentId((prev) =>
@@ -386,7 +428,16 @@ function MisinformationContainmentApp() {
     };
   })();
 
-  const showToast = (message: string, type: 'success' | 'info' = 'success', durationMs = 2600) => {
+  const urgentPendingCount = incidents.filter((inc) => {
+    const sev = severityOf(inc);
+    return inc.humanReview.status === 'pending' && (sev === 'critical' || sev === 'high');
+  }).length;
+
+  const showToast = (
+    message: string,
+    type: 'critical' | 'warning' | 'success' | 'info' = 'success',
+    durationMs = 2600,
+  ) => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -607,6 +658,17 @@ function MisinformationContainmentApp() {
         setActivePage('live_claims');
         const perLanguage = (s.target ?? 0) > 0;
         const nothing = perLanguage ? (s.kept ?? 0) === 0 : s.selected === 0;
+        if (!nothing && urgentPendingCount > 0) {
+          triggerAlertCue(
+            {
+              dedupKey: `pull-done:${runId}`,
+              level: 'high',
+              cueKind: 'pull_done',
+              cueCount: urgentPendingCount,
+            },
+            currentUserRef.current,
+          );
+        }
         showToast(
           nothing
             ? 'No new claims were found (the sources returned nothing new, or every post was ordinary news).'
@@ -721,12 +783,31 @@ function MisinformationContainmentApp() {
       }
 
       if (data.incident) {
+        knownClaimIdsRef.current.add(data.incident.id);
         setIncidents((prev) => [data.incident, ...prev.filter((i) => i.id !== data.incident.id)]);
         setCurrentIncidentId(data.incident.id);
         setActivePage('live_claims');
         setActiveStageScrub('hitl_gate');
         setIsIngestModalOpen(false);
-        showToast(`Claim processed. ${describeTrace(data.incident.origin)}`, 'success');
+        const sev = severityOf(data.incident);
+        if (sev === 'critical' || sev === 'high') {
+          triggerAlertCue(
+            {
+              dedupKey: `claim:${data.incident.id}`,
+              level: sev,
+              cueKind: sev === 'critical' ? 'critical_claim' : 'high_claim',
+              lang: data.incident.ingestion?.language || 'en',
+            },
+            currentUserRef.current,
+          );
+          showToast(
+            `${sev.toUpperCase()} claim detected. ${describeTrace(data.incident.origin)}`,
+            sev === 'critical' ? 'critical' : 'warning',
+            4500,
+          );
+        } else {
+          showToast(`Claim processed. ${describeTrace(data.incident.origin)}`, 'success');
+        }
       }
       return null;
     } catch (err) {
@@ -1109,15 +1190,29 @@ function MisinformationContainmentApp() {
       {notificationToast && (
         <div
           key={notificationToast.message}
-          role="status"
+          role="alert"
           className="fixed bottom-24 right-5 z-50 pointer-events-none transition-opacity duration-200"
         >
-          <div className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
-            notificationToast.type === 'success'
-              ? 'border-emerald-500/50'
-              : 'border-[var(--border-strong)]'
-          }`}>
-            <CheckCircle2 className={`w-4 h-4 shrink-0 ${notificationToast.type === 'success' ? 'text-emerald-500' : 'text-[var(--text-muted)]'}`} />
+          <div
+            className={`px-4 py-3 rounded-lg border shadow-lg flex items-center space-x-3 text-xs font-medium bg-[var(--bg-surface)] text-[var(--page-fg)] ${
+              notificationToast.type === 'critical'
+                ? 'border-l-4 border-rose-500 ring-1 ring-rose-500/35'
+                : notificationToast.type === 'warning'
+                ? 'border-l-4 border-amber-500 ring-1 ring-amber-500/30'
+                : notificationToast.type === 'success'
+                ? 'border-l-4 border-emerald-500'
+                : 'border-l-4 border-cyan-500/70'
+            }`}
+          >
+            {notificationToast.type === 'critical' ? (
+              <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500 animate-pulse" />
+            ) : notificationToast.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            ) : notificationToast.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            ) : (
+              <Info className="w-4 h-4 shrink-0 text-cyan-500" />
+            )}
             <span className="font-mono">{notificationToast.message}</span>
           </div>
         </div>
@@ -1145,6 +1240,7 @@ function MisinformationContainmentApp() {
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           claimsCount={incidents.length}
+          urgentCount={urgentPendingCount}
           isSyncing={isProcessing}
           pullStatus={pullProgress}
           onPullLive={handlePullLiveSignals}

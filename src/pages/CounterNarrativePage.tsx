@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { IncidentClaim, MainAppPage } from '../types';
 import { claimRelativeAge, severityOf } from '../lib/ui';
+import { ShieldAlert } from 'lucide-react';
 import { AuditChainBadge } from '../components/AuditChainBadge';
 import { TranslatePanel } from '../components/TranslatePanel';
 import { useLanguage } from '../context/LanguageContext';
@@ -254,8 +255,13 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
               <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--border-subtle)]">
                 <VerdictBadge incident={currentIncident} />
                 <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border capitalize ${sevBadge}`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border capitalize ${sevBadge}`}
                 >
+                  {sev === 'critical' ? (
+                    <ShieldAlert className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
+                  ) : sev === 'high' ? (
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : null}
                   {tr(sev)}
                 </span>
                 <span className="text-[12.5px] text-[var(--text-muted)]">
@@ -271,8 +277,8 @@ export const CounterNarrativePage: React.FC<CounterNarrativePageProps> = ({
             <div
               className={`lg:col-span-7 premium-card p-5 space-y-3 border ${
                 grounded
-                  ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/[0.03]'
-                  : 'border-amber-500/45 bg-amber-500/[0.04]'
+                  ? 'border-[var(--accent-primary)]/45 border-l-4 border-l-emerald-500 bg-[var(--accent-primary)]/[0.03]'
+                  : 'border-amber-500/45 border-l-4 border-l-amber-500 bg-amber-500/[0.04]'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">

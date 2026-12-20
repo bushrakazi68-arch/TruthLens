@@ -26,6 +26,7 @@ import {
 import type { VoiceAnalyticsEvidence } from '../services/voice/VoiceSessionManager';
 import { DetailedAnalyticsPanel } from './voice/DetailedAnalyticsPanel';
 import { useLanguage } from '../context/LanguageContext';
+import { triggerAlertCue } from '../lib/alertCue';
 
 interface MediaUploadVerifierProps {
   compact?: boolean;
@@ -93,6 +94,21 @@ export const MediaUploadVerifier: React.FC<MediaUploadVerifierProps> = ({
         source: compact ? 'voice_upload' : 'upload',
       });
       setResult(res);
+      triggerAlertCue({
+        dedupKey: `upload:${res.claim_id || res.extraction?.claim_to_verify || Date.now()}`,
+        level:
+          res.verdict === 'verified_factual_or_benign'
+            ? 'official'
+            : res.verdict === 'review_required'
+            ? 'critical'
+            : 'high',
+        cueKind:
+          res.verdict === 'verified_factual_or_benign'
+            ? 'upload_factual'
+            : res.extraction?.authenticity_status === 'ai_generated_or_manipulated'
+            ? 'upload_ai'
+            : 'upload_flagged',
+      });
       onResult?.(res, res.incident ?? null);
     } catch (err: any) {
       setError(err?.message || 'We could not check that upload right now. Please try again.');
@@ -117,10 +133,10 @@ export const MediaUploadVerifier: React.FC<MediaUploadVerifierProps> = ({
 
   const verdictTone = result
     ? result.verdict === 'verified_factual_or_benign'
-      ? 'border-emerald-500/45 bg-emerald-500/10'
+      ? 'border-emerald-500/45 border-l-4 border-l-emerald-500 bg-emerald-500/10'
       : result.verdict === 'review_required'
-      ? 'border-rose-500/45 bg-rose-500/10'
-      : 'border-amber-500/45 bg-amber-500/10'
+      ? 'border-rose-500/45 border-l-4 border-l-rose-500 bg-rose-500/10'
+      : 'border-amber-500/45 border-l-4 border-l-amber-500 bg-amber-500/10'
     : '';
 
   return (

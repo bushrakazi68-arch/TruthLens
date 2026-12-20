@@ -150,6 +150,7 @@ class TelegramBotClient:
         parse_mode: str = "HTML",
         disable_web_page_preview: bool = True,
         reply_to_message_id: int | None = None,
+        disable_notification: bool = False,
     ) -> dict[str, Any]:
         chunks = split_html_chunks(text)
         if not chunks:
@@ -163,6 +164,8 @@ class TelegramBotClient:
                 "text": chunk,
                 "disable_web_page_preview": disable_web_page_preview,
             }
+            if disable_notification:
+                payload["disable_notification"] = True
             if parse_mode:
                 payload["parse_mode"] = parse_mode
             if is_last and reply_markup is not None:
